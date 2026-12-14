@@ -122,10 +122,12 @@ class HaskellDriver(BaseDriver):
         combined = stderr + "\n" + stdout
 
         # The executable prints its versioned name ("ghc-9.14.1: panic!");
+        # the version line is "GHC version 9.6.2:" or, from older GHCs,
+        # "(GHC version 8.10.7 for x86_64-unknown-linux):".
         # the site of the pprPanic call is the stable part of the message,
         # the first detail line (e.g. "lookupIdSubst") names the check.
         m = re.search(r"ghc(?:-[\d.]+)?: panic!\s*\(the 'impossible' happened\)"
-                      r"\s*\n\s*GHC version[^\n]*\n\s*([^\n]*)", combined)
+                      r"\s*\n\s*\(?GHC version[^\n]*\n\s*([^\n]*)", combined)
         if m:
             site = re.search(r"pprPanic, called at (compiler/[^\s:]+:\d+)", combined)
             detail = m.group(1).strip()[:120]

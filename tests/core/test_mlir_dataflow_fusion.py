@@ -55,6 +55,16 @@ TENSOR = """module {
   }
 }"""
 
+# B needs a symbol *use* for the rename to land: definitions are never
+# renamed (that is "redefinition of symbol" every time).
+CALLER = """module {
+  func.func private @ext_I(i32) -> i32
+  func.func @use_I(%v: i32) -> i32 {
+    %r = func.call @ext_I(%v) : (i32) -> i32
+    return %r : i32
+  }
+}"""
+
 NO_FUNCTIONS = """module {
   memref.global @g_I : memref<2xi32> = dense<[1, 2]>
 }"""
@@ -118,31 +128,44 @@ def test_single_shared_module(template):
             assert child.content.count("module {") == 1
 
 
-@pytest.mark.parametrize("template_a,template_b", [
-    (ARITH, MIXED), (MIXED, FLOATRET), (FLOATRET, TENSOR), (TENSOR, ARITH),
-])
-def test_rename_reaches_seed_b(template_a, template_b):
+@pytest.mark.parametrize("template_a", [ARITH, MIXED, FLOATRET, TENSOR])
+def test_rename_reaches_seed_b(template_a):
     """Dataflow fusion is a rename in B (FusionStrategy.rename_across).
 
     It replaced a synthesised `func.func @_ffl_bridge_N` that called a
     producer in one seed and passed the result to a consumer in the other.
-    What has to hold now is narrower: B's half of the child must differ
-    from the B that went in, or no connection was attempted at all.
+    What has to hold now: when B has a symbol use, every child redirects
+    one of B's references to a symbol of A.
     """
     random.seed(23)
     a = _seeds(template_a, 1)[0]
-    b = _seeds(template_b, 1)[0]
+    b = _seeds(CALLER, 2)[1]
     strategy = _strategy()
 
-    changed = 0
     for _ in range(20):
         child = strategy.fuse(a, b)
         assert child.metadata["mode"] == "dataflow_rename", child.content
         assert "_ffl_bridge" not in child.content, "bridge construction is gone"
         b_half = child.content.split("===== Seed B =====")[1]
-        if b_half.count("@") and b_half != b.content:
-            changed += 1
-    assert changed, "no fusion attempt ever altered B"
+        assert re.search(r"@A_\w+", b_half), child.content
+
+
+@pytest.mark.parametrize("template_a,template_b", [
+    (ARITH, MIXED), (MIXED, FLOATRET), (FLOATRET, TENSOR), (TENSOR, ARITH),
+])
+def test_definition_only_seed_reports_no_edge(template_a, template_b):
+    """B's symbols are all definitions, which are never renamed, and B has
+    symbols so there is no SSA fallback: the child is the plain
+    combination and must say so (`dataflow_none`), not count as fused."""
+    random.seed(23)
+    a = _seeds(template_a, 1)[0]
+    b = _seeds(template_b, 2)[1]
+    strategy = _strategy()
+    for _ in range(10):
+        child = strategy.fuse(a, b)
+        assert child.metadata["mode"] == "dataflow_none", child.content
+        b_half = child.content.split("===== Seed B =====")[1]
+        assert not re.search(r"@A_\w+", b_half), child.content
 
 
 def test_rename_prefers_symbols_over_ssa_values():
@@ -215,15 +238,15 @@ def test_symbols_and_aliases_are_namespaced_before_the_rename():
 
 
 def test_seeds_without_functions_still_fuse():
-    """A seed with no functions has no `@` symbols, so the rename falls back
-    to SSA values. That produces IR the verifier will reject, which is the
-    intended leave-it-to-chance case — but it must not raise, and it must
-    not resurrect the removed bridge machinery."""
+    """A seed with no functions has only a `memref.global` definition,
+    which the rename never touches, so there is no edge to make. It must
+    not raise, must report the child as unconnected, and must not
+    resurrect the removed bridge machinery."""
     random.seed(13)
     plain = _seeds(NO_FUNCTIONS, 2)
     strategy = _strategy()
 
     child = strategy.fuse(plain[0], plain[1])
-    assert child.metadata["mode"] == "dataflow_rename"
+    assert child.metadata["mode"] == "dataflow_none"
     assert "_ffl_bridge" not in child.content
     assert child.content.count("module {") == 1

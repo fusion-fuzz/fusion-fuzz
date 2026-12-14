@@ -298,6 +298,11 @@ class ClangDriver(BaseDriver):
         fp = self._stack_dump_fingerprint(combined)
         if fp:
             return f"Stack dump: {fp}"
+        if "Stack dump:" in combined:
+            # A dump whose only crash-site line was the parser-state phrase
+            # (dropped above) and whose frames are all unsymbolized is
+            # still a crash; without this it fell through to no signature.
+            return "Stack dump"
 
         if "Aborted" in combined:
             return "Aborted"

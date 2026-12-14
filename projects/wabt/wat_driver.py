@@ -173,7 +173,11 @@ class _WATDriverBase(BaseDriver):
         for m in self._FRAME_RE.finditer(text):
             if self._NOT_OURS.search(m.group(0)):
                 continue
-            fn = re.sub(r"\(.*$", "", m.group(1))
+            # Drop the argument list, but not the "(anonymous namespace)"
+            # qualifier: cut at the first "(" and every function in one
+            # collapsed to "wabt::", merging unrelated bugs.
+            fn = m.group(1).replace("(anonymous namespace)", "{anon}")
+            fn = re.sub(r"\(.*$", "", fn).replace("{anon}", "(anonymous namespace)")
             return fn, f"{os.path.basename(m.group(2))}:{m.group(3)}"
         return None
 
