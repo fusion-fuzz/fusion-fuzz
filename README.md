@@ -33,7 +33,6 @@ CPython and Clang to XLA, Triton and WebAssembly runtimes.
 - [Repository layout](#repository-layout)
 - [Adding a target](#adding-a-target)
 - [Testing](#testing)
-- [Citation](#citation)
 - [License](#license)
 
 ## Why program fusion
@@ -92,151 +91,196 @@ binary, with no recompilation.
 
 ## Fusion strategies
 
+The three strategies differ in *what* they connect between the two seeds: a
+value, a program state or a declaration. The examples below are in Python and
+deliberately small. Each seed is an ordinary, valid program. The fused
+program sends the interpreter down a path that neither seed takes on its
+own. In a correct interpreter that path ends in a well-defined error. In a
+buggy one it is where memory corruption, a wrong result or a crash hides.
+
 ### Dataflow fusion
 
-Connects the dataflow of the two seeds: a value produced in seed A is passed
-into a variable that seed B consumes.
+*Connects values.* A variable that seed B uses is replaced by a value that
+seed A produced, so B's operations run on A's object, in whatever state A
+left it.
 
-```php
-/* seed A */
-$dom = new DOMDocument;
-$dom->loadXML(..);
-$ref = $dom->documentElement->firstChild;
-$nodes = $ref->childNodes;
+<table>
+<tr><th>Seed A</th><th>Seed B</th></tr>
+<tr><td>
 
-$fusion = $nodes; // dataflow bridge
-
-/* seed B */
-$values = array(..);
-foreach ($fusion as $str) // was: foreach ($values as $str)
-    { $enc = base64_encode($str); }
-
-// AddressSanitizer: heap-use-after-free
+```python
+buf = bytearray(b"hello")
+view = memoryview(buf)
 ```
+
+</td><td>
+
+```python
+data = bytearray(b"abc")
+data.extend(b"xyz")
+print(data)
+```
+
+</td></tr>
+</table>
+
+```python
+# fused
+buf = bytearray(b"hello")
+view = memoryview(buf)    # A: buf is now exported, so it must not be resized
+data = bytearray(b"abc")
+buf.extend(b"xyz")        # B, reading A's value (was: data.extend)
+print(buf)
+# a correct interpreter refuses:
+# BufferError: Existing exports of data: object cannot be re-sized
+```
+
+Seed A never resizes the buffer, and seed B's buffer is never exported. Only
+the fused program asks the interpreter to resize a buffer that has a live
+view on it.
 
 ### State fusion
 
-Splices one seed's statements into the other at an *interesting program
-point*: a point where many variables are live, so the spliced code can
-observe and change a rich state.
+*Connects program states.* Statements from seed B are spliced into seed A at
+an *interesting program point*, one where many of A's variables are live.
+The spliced code is then wired to those variables.
 
-```php
-<?php
-function dump($dom, $name) {
-  $list = $dom->getElementsByTagName($name)[0]->getInScopeNamespaces();
-  foreach ($list as $entry) {
-    /* state fusion: more live variables here */
-    $dom = Dom\XMLDocument::createFromString(<<<XML
-    <root xmlns="urn:a">
-      <child xmlns=""><c:child xmlns:c="urn:c"/></child>
-      <b:sibling xmlns:b="urn:b" xmlns:d="urn:d" d:foo="bar"></b:sibling>
-    </root>
-    XML);
-    dump($dom, 'c:child');
-    dump($dom, 'child');
-  }
-}
-$dom = Dom\XMLDocument::createFromString(<<<XML
-<root xmlns="urn:a">
-  <child xmlns=""><c:child xmlns:c="urn:c"/></child>
-  <b:sibling xmlns:b="urn:b" xmlns:d="urn:d" d:foo="bar"><d:child xmlns:d="urn:d2"/></b:sibling>
-</root>
-XML);
-dump($dom, 'c:child');
-dump($dom, 'child');
+<table>
+<tr><th>Seed A</th><th>Seed B</th></tr>
+<tr><td>
 
-// AddressSanitizer: double-free
+```python
+def total(items):
+    acc = 0
+    for k in items:
+        acc += items[k]
+    return acc
+
+total({"a": 1, "b": 2})
 ```
+
+</td><td>
+
+```python
+d = {"a": 1}
+d["z"] = 0
+```
+
+</td></tr>
+</table>
+
+```python
+# fused
+def total(items):
+    acc = 0
+    for k in items:
+        items["z"] = 0    # B, spliced into A's loop (d -> live variable items)
+        acc += items[k]
+    return acc
+
+total({"a": 1, "b": 2})
+# a correct interpreter refuses:
+# RuntimeError: dictionary changed size during iteration
+```
+
+Inside the loop, `items`, `k` and `acc` are all live, and the dictionary is
+being iterated. B's insertion, harmless on its own, now lands in the middle
+of that iteration.
 
 ### Declaration fusion
 
-Creates a *declaration dependency* between the seeds instead of joining
-variables or statements: a type, class or function of one seed is made to
-depend on a declaration of the other.
+*Connects declarations.* One seed's type, class or function is made to depend
+on a declaration of the other seed: an extra base class, a superclass
+constraint, a changed signature. The two seeds' semantics then meet when the
+declarations are processed, before any statement runs.
 
-```swift
-// seed A
-class C: P {}
-// seed B
-class Generic<T> : Concrete {
-  typealias GenericAlias = (T, T)
-}
-protocol BaseProto: C {} // declaration dependency from A to B
-protocol ProtoRefinesClass where Self : Generic<Int>, Self : BaseProto {
-  func requirementUsesClassTypes(_: ConcreteAlias, _: GenericAlias)
-}
+<table>
+<tr><th>Seed A</th><th>Seed B</th></tr>
+<tr><td>
+
+```python
+class Meta(type):
+    def __call__(cls, *args):
+        return super().__call__(*args)
+
+class Plugin(metaclass=Meta):
+    pass
 ```
 
-Each strategy is implemented once per language family in `core/fusion.py`,
-against that language's own notion of a variable, a program point and a
-declaration.
+</td><td>
+
+```python
+class Point(tuple):
+    __slots__ = ()
+
+p = Point((1, 2))
+```
+
+</td></tr>
+</table>
+
+```python
+# fused
+class Meta(type):
+    def __call__(cls, *args):
+        return super().__call__(*args)
+
+class Plugin(metaclass=Meta):
+    pass
+
+class Point(tuple, Plugin):    # B's class now also derives from A's
+    __slots__ = ()
+
+p = Point((1, 2))
+# Point is created by A's metaclass, its method resolution order mixes a
+# built-in type with A's class, and constructing it goes through
+# Meta.__call__
+```
+
+Neither seed alone has a built-in type and a user metaclass in one class
+hierarchy. The interpreter must compute the metaclass, the method resolution
+order and the instance layout for a combination that no seed declared.
+
+Each strategy is implemented per language family in `core/fusion.py`, using
+that language's own notion of a variable, a program point and a
+declaration. In MLIR, for example, dataflow fusion redirects a call to a
+symbol of the other module. In WebAssembly, state fusion splices a function
+body into a block.
 
 ## Supported targets
 
-**Supported** means the adapter has been run at length, its valid-fusion
-rate measured, and real bugs reported from it. **Experimental** means all
-three fusion strategies are wired and the adapter runs end to end, but it has
-had far less fuzzing time, so its valid-fusion rate and its oracle's
-false-positive behaviour are not yet well characterised.
+All three fusion strategies are available for every target.
 
-All three strategies (dataflow, state, declaration) are available for every
-target listed.
-
-### Machine learning and accelerator language processors
-
-Compilers whose input is a tensor program or a GPU kernel. They run without a
-GPU: the adapters compile to PTX, cubin, object code or IR. XLA and TVM also
-execute on the CPU backend for differential checks.
-
-| Target | `--project` | Input | Status |
-|---|---|---|---|
-| XLA | `xla` | HLO text (CPU backend, compile-only GPU backend) | Supported |
-| MLIR | `mlir` | MLIR dialects (`mlir-opt`) | Supported |
-| TVM | `tvm` | TVMScript modules (TIR and Relax) | Experimental |
-| Triton | `triton` | Triton IR / TritonGPU IR (`triton-opt`) | Experimental |
-| CUDA | `cuda` | CUDA C++ (clang CUDA frontend and nvcc) | Experimental |
-| Mojo | `mojo` | Mojo (compiler built from source) | Experimental |
-| Naga | `naga` | WGSL | Experimental |
-| Tint | `tint` | WGSL | Experimental |
-
-### General-purpose language processors
-
-Compilers and interpreters of general-purpose languages, from the C family
-and Fortran to scripting runtimes and JavaScript engines.
-
-| Target | `--project` | Input | Status |
-|---|---|---|---|
-| PHP | `php` | PHP | Supported |
-| CPython | `cpython` | Python | Supported |
-| Swift | `swift` | Swift | Supported |
-| Clang | `clang` | C, C++, Objective-C | Supported |
-| Flang | `flang` | Fortran | Supported |
-| LFortran | `lfortran` | Fortran | Supported |
-| GHC | `haskell` | Haskell | Supported |
-| rustc | `rust` | Rust | Experimental |
-| GCC | `gcc` | C, C++ | Experimental |
-| Go | `go` | Go | Experimental |
-| V8 | `v8` | JavaScript | Experimental |
-| SpiderMonkey | `spidermonkey` | JavaScript | Experimental |
-| TypeScript | `typescript` | TypeScript | Experimental |
-| Ruby | `ruby` | Ruby | Experimental |
-| R | `r` | R | Experimental |
-| Julia | `julia` | Julia | Experimental |
-| Lean 4 | `lean` | Lean 4 | Experimental |
-
-### WebAssembly toolchains and runtimes
-
-Three targets share one WebAssembly text model (`core/wat_text.py`). Seeds
-come from the spec test suite and the engines' own regression tests. Every
-seed is first brought into a canonical form with symbolic names and a
-synthesized `_start` entry point, so that two modules can be merged into one
-valid module.
-
-| Target | `--project` | What is exercised | Status |
-|---|---|---|---|
-| wabt | `wabt` | `wat2wasm`, interpreter, `wasm2c`, `wasm2wat`, `wasm-objdump`, validator | Experimental |
-| WasmEdge | `wasmedge` | interpreter, LLVM JIT, AOT compiler, WAT loader | Experimental |
-| WAMR | `wamr` | classic and fast interpreters, Fast JIT, GC build | Experimental |
+| Target | `--project` | Input |
+|---|---|---|
+| CPython | `cpython` | Python |
+| PHP | `php` | PHP |
+| Ruby | `ruby` | Ruby |
+| R | `r` | R |
+| Julia | `julia` | Julia |
+| V8 | `v8` | JavaScript |
+| SpiderMonkey | `spidermonkey` | JavaScript |
+| TypeScript | `typescript` | TypeScript |
+| Clang | `clang` | C, C++, Objective-C |
+| GCC | `gcc` | C, C++ |
+| Flang | `flang` | Fortran |
+| LFortran | `lfortran` | Fortran |
+| Swift | `swift` | Swift |
+| rustc | `rust` | Rust |
+| Go | `go` | Go |
+| GHC | `haskell` | Haskell |
+| Lean 4 | `lean` | Lean 4 |
+| MLIR | `mlir` | MLIR dialects (`mlir-opt`) |
+| XLA | `xla` | HLO text |
+| TVM | `tvm` | TVMScript (TIR and Relax) |
+| Triton | `triton` | Triton IR / TritonGPU IR (`triton-opt`) |
+| CUDA | `cuda` | CUDA C++ (clang CUDA frontend and nvcc) |
+| Mojo | `mojo` | Mojo |
+| Naga | `naga` | WGSL |
+| Tint | `tint` | WGSL |
+| wabt | `wabt` | WebAssembly (text and binary tools, interpreter, `wasm2c`) |
+| WasmEdge | `wasmedge` | WebAssembly (interpreter, JIT, AOT) |
+| WAMR | `wamr` | WebAssembly (interpreters, Fast JIT, GC) |
 
 ## Getting started
 
@@ -365,19 +409,6 @@ python3 -m pytest tests
 
 CI runs the suite on Python 3.10, 3.11 and 3.12. Tests that need a built
 target skip when it is absent.
-
-## Citation
-
-If you use Fusion-Fuzz in academic work, please cite this repository:
-
-```bibtex
-@software{fusionfuzz,
-  title  = {Fusion-Fuzz: Finding Bugs in Compilers and Interpreters by Fusing Programs},
-  author = {{The Fusion-Fuzz Authors}},
-  url    = {https://github.com/fusion-fuzz/fusion-fuzz},
-  year   = {2026}
-}
-```
 
 ## License
 
