@@ -55,9 +55,3 @@ paths:
     # success criterion no longer exists.
     - pattern: '(?m)^\s*//\s*(?:expected-error|CHECK|RUN):'
       reason: "negative test: its correct outcome is a specific diagnostic"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

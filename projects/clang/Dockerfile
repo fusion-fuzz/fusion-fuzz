@@ -33,8 +33,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Install PyYAML/requests globally via pip (used by core/config_loader.py, core/llmgen.py)
-RUN pip3 install --no-cache-dir pyyaml requests
+# Install PyYAML globally via pip (used by core/config_loader.py)
+RUN pip3 install --no-cache-dir pyyaml
 
 # Setup User
 RUN useradd -m fuzz && \

@@ -66,8 +66,3 @@ paths:
     # driver tests exercise clang's argument handling, not compilation
     - pattern: '// RUN:.*-###'
       reason: "driver-only lit test"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  timeout: 30

@@ -111,9 +111,3 @@ paths:
     # quoted form are kept.
     - pattern: '(?m)^\s*#\s*include\s+"(?!(?:std(?:io|lib|def|arg|bool|int|align|noreturn|atomic)\.h|string\.h|math\.h|limits\.h|assert\.h|errno\.h|time\.h|wchar\.h|ctype\.h|float\.h|inttypes\.h)")'
       reason: "includes a test-local header that cannot resolve outside its original directory"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

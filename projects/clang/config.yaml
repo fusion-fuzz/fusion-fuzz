@@ -55,9 +55,3 @@ paths:
       reason: "needs a non-host target with target features"
   seed_source: "projects/clang/llvm-project/clang/test"
   seed_corpus: "projects/clang/corpus.db"
-
-llm:
-  provider: "deepseek"  # Options: gemini, openai, vllm, ollama
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

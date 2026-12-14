@@ -121,9 +121,3 @@ paths:
     # whenever ordinary errors came first, so error-recovery paths are
     # exactly where an under-tested crash can hide. driver.py passes
     # -d=panic precisely to make those visible.
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

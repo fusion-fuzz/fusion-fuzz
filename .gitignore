@@ -17,6 +17,10 @@ output/
 # Project-Specific Downloads & Artifacts
 # ---------------------------------
 
+# corpus/ ships only the bug corpus database
+corpus/*
+!corpus/corpus.db
+
 # Generated SQLite Databases (Corpus, Knowledge Bases)
 *.db
 # ...except the shared bug corpus, which is intentionally versioned via

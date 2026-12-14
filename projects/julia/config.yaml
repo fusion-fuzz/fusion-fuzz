@@ -99,9 +99,3 @@ paths:
     # which is what the rule is for. `atexit` does not.
     - pattern: '\bexit\s*\(|(?<!Base\.)\batexit\s*\('
       reason: "ends the process early and hides the outcome"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

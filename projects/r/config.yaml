@@ -90,9 +90,3 @@ paths:
       reason: "reads stdin, which is /dev/null here; fails identically every run"
     - pattern: '\bgctorture\s*\(\s*TRUE'
       reason: "turns on full GC torture; one seed then takes the whole timeout"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

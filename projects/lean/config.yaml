@@ -63,8 +63,3 @@ paths:
       reason: "sleeps for a large part of the timeout and learns nothing"
     - pattern: '--\s*(?:test|bench)[_-]?(?:only|skip)|#guard_panic'
       reason: "harness-specific directives"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  timeout: 30

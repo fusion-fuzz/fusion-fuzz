@@ -50,8 +50,3 @@ paths:
       reason: "calls a packed/extern function the harness does not provide"
     - pattern: 'I\.pyfunc|@I\.pyfunc'
       reason: "embedded Python function"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  timeout: 30

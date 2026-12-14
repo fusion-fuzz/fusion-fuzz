@@ -75,9 +75,3 @@ paths:
     # excluded. They are ill-formed on purpose, and rustc's error-recovery
     # paths are a productive bug source — a `delayed_bug` that never gets
     # cancelled surfaces precisely there.
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

@@ -47,9 +47,3 @@ paths:
   # each maintaining a separate clone. See projects/lfortran/setup.py.
   seed_source: "projects/flang/llvm-project/flang/test"
   seed_corpus: "projects/lfortran/corpus.db"
-
-llm:
-  provider: "openai"  # Options: gemini, openai, vllm, ollama
-  model: "gpt-5.4-mini"
-  api_key: "" # Defaults to LLM_API_KEY env var
-  timeout: 30

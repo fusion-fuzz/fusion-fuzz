@@ -64,9 +64,3 @@ paths:
     # External resources the seed no longer sits next to.
     - pattern: '(?m)^//\s*RUN:.*%[tT]/'
       reason: "reads a companion file that is not in the corpus"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

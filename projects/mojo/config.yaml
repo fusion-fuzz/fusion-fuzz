@@ -64,8 +64,3 @@ paths:
       reason: "needs the MAX package, not part of the compiler build"
     - pattern: '\bargv\(\)'
       reason: "reads command-line arguments the runner never passes (out-of-bounds under -DASSERT=none)"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  timeout: 30

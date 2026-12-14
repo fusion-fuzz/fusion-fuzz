@@ -49,9 +49,3 @@ paths:
   # flang/test also carries .fir/.mlir dumps and other non-source
   # artifacts under the same tree; the parser only picks up Fortran
   # source extensions, so no blacklist is needed here.
-
-llm:
-  provider: "openai"  # Options: gemini, openai, vllm, ollama
-  model: "gpt-5.4-mini"
-  api_key: "" # Defaults to LLM_API_KEY env var
-  timeout: 30

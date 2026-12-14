@@ -18,7 +18,7 @@ Fusion-Fuzz is a scalable fuzzer for language processors: compilers, interpreter
 JIT engines and IR optimizers. Its core idea is **program fusion**. It joins two
 independent seed programs into one, so that the fused program reaches
 interactions that neither seed triggers alone. A shared core does seed
-migration, fusion, the bug oracle and test-case reduction. Each target needs
+handling, fusion, the bug oracle and test-case reduction. Each target needs
 only a thin adapter, and Fusion-Fuzz currently drives 28 targets, from
 CPython and Clang to XLA, Triton and WebAssembly runtimes.
 
@@ -58,34 +58,34 @@ program's state flows into the other's operations.
 ## How it works
 
 ```
- seed corpora ──► seed migration ──► pre-analysis ──► fusion ──► execution ──► oracle ──► dedupe ──► reduction
- (test suites,    (LLM translation   (run each seed   (dataflow,  (sanitized   (ASan,      (crash     (minimal
-  bug reports)     across targets)    alone, profile   state,      build of     UBSan,      signature) reproducer)
-                                      live state)      declaration) the target) assertions)
+ seeds ───────► pre-analysis ──► fusion ──────► execution ──► oracle ──────► dedupe ────► reduction
+ (test suites,  (run each seed   (dataflow,     (sanitized    (ASan, UBSan,  (crash       (minimal
+  bug corpus)    alone, profile   state,         build of      assertions)    signature)   reproducer)
+                 live state)      declaration)   the target)
 ```
 
-1. **Seed collection.** Each adapter imports the target's own test suite and
-   regression tests.
-2. **Seed migration.** Bug reproducers are translated from one language into
-   every other with an LLM (`corpus/`), so a PHP use-after-free reproducer
-   can seed the Python, Ruby or JavaScript campaigns. The translated corpus
-   ships in `corpus/corpus.db` and is fetched with Git LFS.
-3. **Pre-analysis** (`--pre-analysis`). Every seed runs once on its own. This
+1. **Seeds.** Each adapter imports the target's own test suite and
+   regression tests. With `--bug-corpus`, bug reproducers from
+   `corpus/corpus.db` are added as well. That corpus holds reproducers of
+   past bugs in many targets, each translated into the other targets'
+   languages, so a PHP use-after-free reproducer can seed a Python, Ruby or
+   JavaScript campaign. It is fetched with Git LFS.
+2. **Pre-analysis** (`--pre-analysis`). Every seed runs once on its own. This
    drops seeds that fail without fusion, and records per-seed metadata that
    the strategies use: defined names, live variables at each program point,
    and declarations.
-4. **Fusion.** Pairs of seeds are fused by one of three strategies.
+3. **Fusion.** Pairs of seeds are fused by one of three strategies.
    *Dataflow fusion* feeds a value produced by one seed into a variable the
    other seed uses. *State fusion* splices one seed's statements into the
    other at a program point where many variables are live. *Declaration
    fusion* makes a type, class or function of one seed depend on a
    declaration of the other.
-5. **Execution and oracle.** Children run on a target built from source with
+4. **Execution and oracle.** Children run on a target built from source with
    assertions and AddressSanitizer/UndefinedBehaviorSanitizer wherever the
    build allows it. A sanitizer report, an assertion failure or death by
    signal is a bug. An ordinary diagnostic, or an expected runtime error such
    as a wasm trap, is not.
-6. **Deduplication and reduction.** Crashes are grouped by a signature built
+5. **Deduplication and reduction.** Crashes are grouped by a signature built
    from the crash kind and the first stack frame in the target's own code,
    then reduced to a minimal reproducer.
 
@@ -134,7 +134,7 @@ All three fusion strategies are available for every target.
 
 - Linux (tested on Ubuntu 22.04 and 24.04)
 - Python 3.10 or newer
-- [Git LFS](https://git-lfs.com/), to fetch the migrated seed corpus (hundreds of MB)
+- [Git LFS](https://git-lfs.com/), to fetch the bug corpus `corpus/corpus.db` (about 350 MB)
 - Docker, for every target except the WebAssembly ones
 
 ### Install
@@ -189,7 +189,7 @@ python3 main.py --project wamr --setup --pre-analysis \
 | `--setup` | build the target and parse its seeds (needed on the first run) |
 | `--pre-analysis` | run every seed once first; drops seeds that fail alone and profiles the rest (required by declaration fusion) |
 | `--dataflow-fusion`, `--state-fusion`, `--declaration-fusion` | the fusion strategies to use; any combination |
-| `--bug-corpus` | add the migrated bug reproducers from `corpus/corpus.db` to the seeds |
+| `--bug-corpus` | add the bug reproducers from `corpus/corpus.db` to the seeds |
 | `--time SECONDS` / `--iterations N` | stop after a wall-clock budget or a number of iterations |
 | `--concurrency N` | parallel executions (default from the project's `config.yaml`) |
 | `--cov-module EXE --cov-feedback` | coverage-guided seed feedback; repeat `--cov-module` for several binaries or shared libraries, use `--cov-mode ptrace` for static binaries (Go), log per-minute counters with `--cov-stats FILE.csv` |
@@ -230,7 +230,7 @@ projects/<target>/   one adapter per target
   setup.py             how to build it (from source, with sanitizers)
   config.yaml          execution limits, crash and syntax patterns
   Dockerfile           build environment, where applicable
-corpus/              seed migration: corpus.db and the translation tooling
+corpus/corpus.db     the bug corpus used by --bug-corpus (Git LFS)
 tools/               measurement and triage scripts (valid rate, oracle self-test, reducers)
 tests/               unit and regression tests
 ```

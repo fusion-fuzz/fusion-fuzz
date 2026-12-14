@@ -68,8 +68,3 @@ paths:
     # need replica groups the single-host CPU runner cannot honour.
     - pattern: 'custom_call_target="__cudnn|custom_call_target="__triton|custom_call_target="__gpu|backend_config=\{"fusion_backend_config"|__nv_'
       reason: "GPU-only custom calls"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  timeout: 30

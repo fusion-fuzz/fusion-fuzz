@@ -30,9 +30,3 @@ paths:
   seed_corpus: "projects/naga/corpus.db"
   seed_blacklist:
     - "enable subgroups;"
-
-llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
-  api_key: ""
-  timeout: 30

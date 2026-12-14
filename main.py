@@ -524,8 +524,13 @@ if __name__ == "__main__":
     if args.bug_corpus:
         bug_corpus_db = os.path.join("corpus", "corpus.db")
         if not os.path.exists(bug_corpus_db):
-            logger.error(f"Bug corpus DB not found at {bug_corpus_db}. Run corpus/main.py first.")
+            logger.error(f"Bug corpus DB not found at {bug_corpus_db}.")
             sys.exit(1)
+        with open(bug_corpus_db, "rb") as f:
+            if f.read(32).startswith(b"version https://git-lfs"):
+                logger.error(f"{bug_corpus_db} is a Git LFS pointer, not the database: "
+                             "install git-lfs and run `git lfs pull`.")
+                sys.exit(1)
 
         project_corpus_path = os.path.join("projects", args.project, "corpus.db")
         logger.info(f"Injecting bug corpus translations ({_tgt_lang}) → {project_corpus_path}")

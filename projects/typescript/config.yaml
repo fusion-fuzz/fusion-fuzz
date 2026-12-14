@@ -46,9 +46,3 @@ paths:
       reason: "relative import of a sibling file that is not here"
     - pattern: '(?m)^\s*//\s*@[Ff]ile[Nn]ame\s*:'
       reason: "multi-file test case (split by setup.py; a leftover marker means it was not)"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

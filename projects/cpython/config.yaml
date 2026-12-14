@@ -131,9 +131,3 @@ paths:
       reason: "concurrency primitives deadlock after fusion and burn the full timeout"
     - pattern: '\basyncio\.(?:run|get_event_loop|new_event_loop)\b'
       reason: "starts an event loop that a fused program may never exit"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

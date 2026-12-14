@@ -81,9 +81,3 @@ paths:
     # nothing about the engine.
     - pattern: '\b(?:crash|assertJitStackInvariants|oomAfterAllocations|oomAtAllocation)\s*\('
       reason: "deliberately aborts or asserts on demand"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

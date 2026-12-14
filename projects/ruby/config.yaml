@@ -104,9 +104,3 @@ paths:
       reason: "sleeps for a large part of the timeout and learns nothing"
     - pattern: '\$stdin\b|\bSTDIN\b|\bgets\b|\bARGF\b|\breadline\b'
       reason: "reads stdin, which is /dev/null here; fails identically every run"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

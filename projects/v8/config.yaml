@@ -101,9 +101,3 @@ paths:
     # They are the unsafe surface this adapter is aimed at; driver.py
     # detects them and forces --allow-natives-syntax, without which they
     # would not even parse.
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

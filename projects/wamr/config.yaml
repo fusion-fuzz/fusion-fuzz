@@ -42,9 +42,3 @@ analysis:
 paths:
   seed_source: "projects/wabt/wabt-src/third_party/testsuite"
   seed_corpus: "projects/wamr/corpus.db"
-
-llm:
-  provider: "deepseek"
-  model: "deepseek-v4-flash"
-  api_key: ""
-  timeout: 30

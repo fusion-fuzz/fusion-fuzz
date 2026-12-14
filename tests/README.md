@@ -22,5 +22,4 @@ No Docker, no compilers, no fuzzer needed — all tests use mocks or in-memory S
 - Actual Docker execution or container management
 - Real compiler invocations
 - The fuzzing loop (`core/orchestrator.py`)
-- LLM generation (`core/llmgen.py`)
 - Semantic fusion logic (`core/fusion.py`) — candidates for future tests
