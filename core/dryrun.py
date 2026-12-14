@@ -678,6 +678,30 @@ class HLOMetadataCollector(BaseMetadataCollector):
 
 
 # ---------------------------------------------------------------------------
+# WebAssembly text / wabt, wasmedge, wamr
+# ---------------------------------------------------------------------------
+
+class WATMetadataCollector(BaseMetadataCollector):
+    language = "wat"
+
+    def static_collect(self, content: str, filename: str = "") -> dict:
+        from .wat_text import parse_module
+        meta: dict = {"line_count": len(content.splitlines())}
+        try:
+            mod = parse_module(content)
+        except Exception:
+            mod = None
+        if mod:
+            funcs = mod.funcs()
+            meta["functions"] = [f.name for f in funcs]
+            meta["globals"] = sorted(mod.globals())
+            meta["has_memory"] = bool(mod.of("memory"))
+            meta["has_table"] = bool(mod.of("table"))
+            meta["instr_count"] = sum(len(f.body) for f in funcs)
+        return meta
+
+
+# ---------------------------------------------------------------------------
 # WGSL / naga / wgslc
 # ---------------------------------------------------------------------------
 
@@ -804,6 +828,10 @@ _COLLECTORS: Dict[str, BaseMetadataCollector] = {
     "triton":  MLIRMetadataCollector(),
     "hlo":     HLOMetadataCollector(),
     "xla":     HLOMetadataCollector(),
+    "wat":     WATMetadataCollector(),
+    "wabt":    WATMetadataCollector(),
+    "wasmedge": WATMetadataCollector(),
+    "wamr":    WATMetadataCollector(),
     "wgsl":    WGSLMetadataCollector(),
     "naga":    WGSLMetadataCollector(),
     "wgslc":   WGSLMetadataCollector(),

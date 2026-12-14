@@ -1,0 +1,50 @@
+project_name: "wasmedge"
+
+execution:
+  # projects/wasmedge/driver.py builds the real command per seed (mode, flags,
+  # sanitizer environment); this is only BaseDriver's fallback.
+  command: "wasmedge {seed_path}"
+  timeout: 20
+  concurrency: 14
+  # Enforced with ASan's hard_rss_limit_mb, not ulimit -v: an ASan build
+  # reserves terabytes of shadow address space at startup, so any useful
+  # ulimit -v kills every run before it starts.
+  mem_limit_mb: 3072
+
+analysis:
+  # LLM translations into WAT that do not assemble on their own only yield
+  # children rejected for the same reason.
+  drop_seeds_failing_alone: true
+  # The engines' own oracles. A wasm trap (unreachable, out of bounds,
+  # call stack exhausted) is the module's specified behaviour and is
+  # reported as an ordinary exception — never one of these. Death by
+  # signal is detected from the exit status in projects/wabt/wat_driver.py.
+  crash_patterns:
+    - "AddressSanitizer"
+    - "UndefinedBehaviorSanitizer"
+    - "runtime error:"
+    - "Assertion `"
+    - "Assertion failed"
+    - "ASSERTION FAILED"
+    - "Segmentation fault"
+    - "core dumped"
+    - "Aborted"
+    - "terminate called"
+  syntax_patterns:
+    - "error:"
+    - "FRONTEND-REJECTED"
+    - "loading failed"
+    - "validation failed"
+    - "instantiation failed"
+    - "WASM module load failed"
+    - "WASM module instantiate failed"
+
+paths:
+  seed_source: "projects/wabt/wabt-src/third_party/testsuite"
+  seed_corpus: "projects/wasmedge/corpus.db"
+
+llm:
+  provider: "deepseek"
+  model: "deepseek-v4-flash"
+  api_key: ""
+  timeout: 30

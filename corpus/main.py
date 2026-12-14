@@ -65,6 +65,9 @@ PROJECT_FAMILY = {
     "typescript": "typescript",
     "r": "r",
     "julia": "julia",
+    # WebAssembly text: wabt reads it, WasmEdge and WAMR via wabt's
+    # wat2wasm, so one translation serves all three.
+    "wabt": "wat", "wasmedge": "wat", "wamr": "wat",
 }
 
 # A family maps back to the language to generate for it. For families with
@@ -74,7 +77,7 @@ FAMILY_LANG = {
     "go": "go", "swift": "swift", "haskell": "haskell",
     "javascript": "javascript", "fortran": "fortran", "mlir": "mlir",
     "wgsl": "wgsl", "ruby": "ruby", "typescript": "typescript",
-    "r": "r", "julia": "julia",
+    "r": "r", "julia": "julia", "wat": "wat",
 }
 
 # Kept only so an existing translations JSON stays readable.

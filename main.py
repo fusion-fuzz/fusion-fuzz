@@ -517,6 +517,7 @@ if __name__ == "__main__":
         "flang": "fortran", "lfortran": "fortran", "ruby": "ruby",
         "typescript": "typescript", "r": "r", "julia": "julia",
         "xla": "hlo", "mojo": "mojo", "tvm": "python",
+        "wabt": "wat", "wasmedge": "wat", "wamr": "wat",
     }
     _tgt_lang = _LANG_MAP.get(args.project.lower(), args.project.lower())
 

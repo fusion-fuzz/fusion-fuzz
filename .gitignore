@@ -233,3 +233,13 @@ projects/mojo/toolchain.json
 projects/tvm/tvm/
 projects/tvm/seeds/
 projects/cuda/cccl/
+
+# WebAssembly adapters: fetched sources, builds and locally unpacked deps.
+projects/wabt/wabt-src/
+projects/wabt/wabt-build/
+projects/wabt/deps/
+projects/wamr/wamr-src/
+projects/wamr/build-*/
+projects/wasmedge/wasmedge-src/
+projects/wasmedge/wasmedge-build/
+projects/wasmedge/deps/
