@@ -26,7 +26,6 @@ CPython and Clang to XLA, Triton and WebAssembly runtimes.
 
 - [Why program fusion](#why-program-fusion)
 - [How it works](#how-it-works)
-- [Fusion strategies](#fusion-strategies)
 - [Supported targets](#supported-targets)
 - [Getting started](#getting-started)
 - [Results and crash bundles](#results-and-crash-bundles)
@@ -75,7 +74,12 @@ program's state flows into the other's operations.
    drops seeds that fail without fusion, and records per-seed metadata that
    the strategies use: defined names, live variables at each program point,
    and declarations.
-4. **Fusion.** Pairs of seeds are fused by one of three strategies (below).
+4. **Fusion.** Pairs of seeds are fused by one of three strategies.
+   *Dataflow fusion* feeds a value produced by one seed into a variable the
+   other seed uses. *State fusion* splices one seed's statements into the
+   other at a program point where many variables are live. *Declaration
+   fusion* makes a type, class or function of one seed depend on a
+   declaration of the other.
 5. **Execution and oracle.** Children run on a target built from source with
    assertions and AddressSanitizer/UndefinedBehaviorSanitizer wherever the
    build allows it. A sanitizer report, an assertion failure or death by
@@ -88,164 +92,6 @@ program's state flows into the other's operations.
 Optional **coverage feedback** (`--cov-module`, `--cov-feedback`) keeps fused
 programs that reach new basic blocks as new seeds. It works on the existing
 binary, with no recompilation.
-
-## Fusion strategies
-
-The three strategies differ in *what* they connect between the two seeds: a
-value, a program state or a declaration. The examples below are in Python and
-deliberately small. Each seed is an ordinary, valid program. The fused
-program sends the interpreter down a path that neither seed takes on its
-own. In a correct interpreter that path ends in a well-defined error. In a
-buggy one it is where memory corruption, a wrong result or a crash hides.
-
-### Dataflow fusion
-
-*Connects values.* A variable that seed B uses is replaced by a value that
-seed A produced, so B's operations run on A's object, in whatever state A
-left it.
-
-<table>
-<tr><th>Seed A</th><th>Seed B</th></tr>
-<tr><td>
-
-```python
-buf = bytearray(b"hello")
-view = memoryview(buf)
-```
-
-</td><td>
-
-```python
-data = bytearray(b"abc")
-data.extend(b"xyz")
-print(data)
-```
-
-</td></tr>
-</table>
-
-```python
-# fused
-buf = bytearray(b"hello")
-view = memoryview(buf)    # A: buf is now exported, so it must not be resized
-data = bytearray(b"abc")
-buf.extend(b"xyz")        # B, reading A's value (was: data.extend)
-print(buf)
-# a correct interpreter refuses:
-# BufferError: Existing exports of data: object cannot be re-sized
-```
-
-Seed A never resizes the buffer, and seed B's buffer is never exported. Only
-the fused program asks the interpreter to resize a buffer that has a live
-view on it.
-
-### State fusion
-
-*Connects program states.* Statements from seed B are spliced into seed A at
-an *interesting program point*, one where many of A's variables are live.
-The spliced code is then wired to those variables.
-
-<table>
-<tr><th>Seed A</th><th>Seed B</th></tr>
-<tr><td>
-
-```python
-def total(items):
-    acc = 0
-    for k in items:
-        acc += items[k]
-    return acc
-
-total({"a": 1, "b": 2})
-```
-
-</td><td>
-
-```python
-d = {"a": 1}
-d["z"] = 0
-```
-
-</td></tr>
-</table>
-
-```python
-# fused
-def total(items):
-    acc = 0
-    for k in items:
-        items["z"] = 0    # B, spliced into A's loop (d -> live variable items)
-        acc += items[k]
-    return acc
-
-total({"a": 1, "b": 2})
-# a correct interpreter refuses:
-# RuntimeError: dictionary changed size during iteration
-```
-
-Inside the loop, `items`, `k` and `acc` are all live, and the dictionary is
-being iterated. B's insertion, harmless on its own, now lands in the middle
-of that iteration.
-
-### Declaration fusion
-
-*Connects declarations.* One seed's type, class or function is made to depend
-on a declaration of the other seed: an extra base class, a superclass
-constraint, a changed signature. The two seeds' semantics then meet when the
-declarations are processed, before any statement runs.
-
-<table>
-<tr><th>Seed A</th><th>Seed B</th></tr>
-<tr><td>
-
-```python
-class Meta(type):
-    def __call__(cls, *args):
-        return super().__call__(*args)
-
-class Plugin(metaclass=Meta):
-    pass
-```
-
-</td><td>
-
-```python
-class Point(tuple):
-    __slots__ = ()
-
-p = Point((1, 2))
-```
-
-</td></tr>
-</table>
-
-```python
-# fused
-class Meta(type):
-    def __call__(cls, *args):
-        return super().__call__(*args)
-
-class Plugin(metaclass=Meta):
-    pass
-
-class Point(tuple, Plugin):    # B's class now also derives from A's
-    __slots__ = ()
-
-p = Point((1, 2))
-# Point is created by A's metaclass, its method resolution order mixes a
-# built-in type with A's class, and constructing it goes through
-# Meta.__call__
-```
-
-Neither seed alone has a built-in type and a user metaclass in one class
-hierarchy. The interpreter must compute the metaclass, the method resolution
-order and the instance layout for a combination that no seed declared.
-
-Each strategy is implemented per language family in `core/fusion.py`, using
-that language's own notion of a variable, a program point and a
-declaration. In MLIR, for example, dataflow fusion redirects a call to a
-symbol of the other module. In WebAssembly, state fusion splices a function
-body into a block.
 
 ## Supported targets
 
