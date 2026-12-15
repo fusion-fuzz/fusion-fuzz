@@ -154,6 +154,11 @@ def results(output):
     return {m.group(1): norm(m.group(2)) for m in _RESULT_RE.finditer(output or "")}
 
 
+def _outcome_kind(v):
+    """`ret` for a returned value, the exception's simple name otherwise."""
+    return "ret" if v.startswith("ret=") else v.split("=", 1)[-1].rsplit(".", 1)[-1]
+
+
 def compare_runs(ref_out, test_out, facts=None):
     """A box function that returns or throws differently between the two
     compilations is a miscompilation in one of them."""
@@ -162,9 +167,8 @@ def compare_runs(ref_out, test_out, facts=None):
         return None
     for name in sorted(set(ref) & set(test)):
         if ref[name] != test[name]:
-            fn = re.sub(r'_[bdh][A-Za-z0-9_]{1,8}$', '', name)
             return {"kind": "miscompile", "is_bug": True,
-                    "signature": f"KOTLIN-DIFF: {fn}",
+                    "signature": f"KOTLIN-DIFF: {_outcome_kind(ref[name])} vs {_outcome_kind(test[name])}",
                     "detail": f"{name}: {ref[name]!r} (reference) vs {test[name]!r}"}
     return None
 

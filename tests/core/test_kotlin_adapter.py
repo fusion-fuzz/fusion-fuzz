@@ -239,7 +239,9 @@ def test_differential_compares_box_results():
     lam_b = "FFL-RESULT box ret=TKt$$Lambda/0x00007fb7e8001c08@12ab34\nFFL-DONE\n"
     assert analyzer.compare_runs(lam_a, lam_b) is None
     d = analyzer.compare_runs(ref, diff)
-    assert d and d["signature"] == "KOTLIN-DIFF: box"
+    assert d and d["signature"] == "KOTLIN-DIFF: ret vs ret"
+    d = analyzer.compare_runs(ref, "FFL-RESULT box exc=java.lang.NullPointerException\nFFL-RESULT box_b12 ret=A@1\nFFL-DONE\n")
+    assert d["signature"] == "KOTLIN-DIFF: ret vs NullPointerException"
 
 
 # -- seeds and launcher ----------------------------------------------------------------
