@@ -199,6 +199,9 @@ def results(stdout):
     return dict(_RESULT_RE.findall(stdout or ""))
 
 
+_NATIVE_MISSING_RE = re.compile(r"\b(?:DllNotFound|EntryPointNotFound)Exception\b")
+
+
 def compare_runs(ref_out, test_out, facts=None):
     """A miscompilation verdict from a MinOpts run's and an optimised
     run's stdout, or None. Both runs must have finished (FFE-DONE)."""
@@ -206,6 +209,14 @@ def compare_runs(ref_out, test_out, facts=None):
     if facts.get("nondeterministic") or facts.get("uses_unsafe"):
         return None
     if "FFE-DONE" not in (ref_out or "") or "FFE-DONE" not in (test_out or ""):
+        return None
+    # The tests' native libraries are not built. A missing one is raised
+    # when the P/Invoke is bound, and a [SuppressGCTransition] P/Invoke is
+    # bound when its *caller* is compiled: by MinOpts always, by the
+    # optimiser only if the call survives dead-code elimination. So where
+    # the exception surfaces, and whether it does, follows the JIT
+    # configuration without anything being miscompiled.
+    if _NATIVE_MISSING_RE.search(ref_out) or _NATIVE_MISSING_RE.search(test_out):
         return None
     ra, rb = results(ref_out), results(test_out)
     for label, a in ra.items():

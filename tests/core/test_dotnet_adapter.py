@@ -308,3 +308,12 @@ def test_parser_emits_the_keys_fusion_and_dryrun_need():
     assert meta["type"] == "csharp" and meta["extension"] == ".cs"
     for key in ("variables", "dataflows", "uses_unsafe", "nondeterministic"):
         assert key in meta
+
+
+def test_missing_native_library_is_not_a_miscompile():
+    # [SuppressGCTransition] P/Invokes bind when the caller is compiled:
+    # MinOpts binds a dead call (and throws), the optimiser removes it.
+    ref = "FFE-RESULT C.TestEntryPoint exc=System.DllNotFoundException\nFFE-DONE 1\n"
+    opt = "FFE-RESULT C.TestEntryPoint ret=100\nFFE-DONE 1\n"
+    assert analyzer.compare_runs(ref, opt, {}) is None
+    assert analyzer.compare_runs(opt, ref, {}) is None
