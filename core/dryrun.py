@@ -824,6 +824,7 @@ _COLLECTORS: Dict[str, BaseMetadataCollector] = {
     "js":      JavaScriptMetadataCollector(),
     "v8":      JavaScriptMetadataCollector(),
     "spidermonkey": JavaScriptMetadataCollector(),
+    "jsc":     JavaScriptMetadataCollector(),
     "mlir":    MLIRMetadataCollector(),
     "triton":  MLIRMetadataCollector(),
     "hlo":     HLOMetadataCollector(),

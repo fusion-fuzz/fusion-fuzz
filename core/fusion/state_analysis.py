@@ -77,6 +77,9 @@ LANGUAGE_ALIASES: Dict[str, str] = {
     "typescript": "javascript", "ts": "javascript", "tsx": "javascript",
     "mjs": "javascript", "v8": "javascript",
     "spidermonkey": "javascript", "sm": "javascript",
+    "java": "java", "openjdk": "java",
+    "csharp": "csharp", "cs": "csharp", "dotnet": "csharp",
+    "kotlin": "kotlin", "kt": "kotlin",
 }
 
 
@@ -251,6 +254,48 @@ LIVE_VAR_CONFIGS: Dict[str, LiveVarConfig] = {
         ],
         multi_name=False,
     ),
+    # Java scopes locals to their enclosing `{}` and forbids shadowing one
+    # local with another, so the brace-stack model applies exactly. The
+    # declare patterns cover typed locals (primitive, `var`, or a
+    # capitalised reference type with optional generics/arrays), the
+    # enhanced-for and catch binders, and instanceof patterns.
+    "java": LiveVarConfig(
+        mode="brace",
+        declare=[
+            r'(?:^\s*|[;{(,]\s*|\bfinal\s+)(?:byte|short|int|long|float|double|boolean|char|var|'
+            r'[A-Z][\w$]*(?:\s*<[^;(){}=]*>)?)(?:\s*\[\s*\])*\s+([a-z_$][\w$]*)\s*(?:=(?!=)|;|:|,)',
+            r'\bcatch\s*\(\s*(?:final\s+)?[\w$.|\s]+?\s([a-z_$][\w$]*)\s*\)',
+            r'\binstanceof\s+[A-Z][\w$.<>]*\s+([a-z_$][\w$]*)\b',
+        ],
+        multi_name=False,
+    ),
+    # C# scopes locals to `{}` and, like Java, forbids shadowing one local
+    # with another (CS0136): the brace-stack model applies exactly.
+    "csharp": LiveVarConfig(
+        mode="brace",
+        declare=[
+            r'(?:^\s*|[;{(,]\s*)(?:bool|byte|sbyte|short|ushort|int|uint|long|ulong|nint|nuint|'
+            r'float|double|decimal|char|string|object|var|[A-Z]\w*(?:\s*<[^;(){}=]*>)?)'
+            r'(?:\s*\?)?(?:\s*\[\s*,*\s*\]|\s*\*)*\s+([a-z_@]\w*)\s*(?:=(?![=>])|;|,|\bin\b)',
+            r'\bcatch\s*\(\s*[\w.]+\s+([a-z_]\w*)\s*\)',
+            r'\bout\s+(?:var|[\w.<>\[\]]+)\s+([a-z_]\w*)',
+        ],
+        multi_name=False,
+    ),
+    # Kotlin scopes locals to `{}` (lambdas included) and, unlike Java,
+    # allows shadowing — a redeclaration is an error only within one scope.
+    # The declare patterns cover `val`/`var`, the for-loop binder, catch
+    # parameters and single lambda parameters (`{ x -> ...}`).
+    "kotlin": LiveVarConfig(
+        mode="brace",
+        declare=[
+            r'\b(?:val|var)\s+([a-z_]\w*)\b(?!\s*\.)',
+            r'\bfor\s*\(\s*([a-z_]\w*)\s+in\b',
+            r'\bcatch\s*\(\s*([a-z_]\w*)\s*:',
+            r'\{\s*([a-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?->',
+        ],
+        multi_name=False,
+    ),
     # MLIR is SSA: a %value's scope is exactly its enclosing region, so the
     # brace-stack model is exact here, not a heuristic — no decrement
     # needed since SSA values are never undefined once in scope.
@@ -297,6 +342,15 @@ _LEXICON = {
     "javascript": {"line": ["//"], "block": [("/*", "*/")],
                    "quotes": ['"', "'", "`"]},
     "clang":   {"line": ["//"], "block": [("/*", "*/")], "quotes": ['"', "'"]},
+    # Text blocks (`"""`) first, so the longest-first alternation does not
+    # read one as an empty string followed by a quote.
+    "java":    {"line": ["//"], "block": [("/*", "*/")], "quotes": ['"""', '"', "'"]},
+    # C#: raw strings (`"""`) first; verbatim strings (`@"..."`, `""`
+    # escapes) are approximated by the backslash-aware scan.
+    "csharp":  {"line": ["//"], "block": [("/*", "*/")], "quotes": ['"""', '"', "'"]},
+    # Kotlin: raw strings (`"""`) first. String templates (`"${...}"`)
+    # stay inside the quote, which keeps their braces out of the depth.
+    "kotlin":  {"line": ["//"], "block": [("/*", "*/")], "quotes": ['"""', '"', "'"]},
     # `=begin`/`=end` comment blocks; heredocs and %q literals are not
     # modelled here (the ruby segment-boundary scan tracks heredocs itself).
     "ruby":    {"line": ["#"], "block": [("\n=begin", "\n=end")], "quotes": ['"', "'", "`"]},
@@ -911,6 +965,44 @@ def _c_line_may_end_segment(line: str) -> bool:
     return code[-1] in ';{}:)'
 
 
+def _java_line_may_end_segment(line: str) -> bool:
+    """True when a Java line, comments removed, is empty or ends a
+    statement or block (`;`, `{` is excluded by depth, `}`)."""
+    code = _C_LINE_COMMENT_RE.sub('', line).strip()
+    if not code:
+        return True
+    if '/*' in code:
+        code = code.split('/*', 1)[0].strip()
+        if not code:
+            return True
+    return code[-1] in ';}'
+
+
+# Kotlin has no statement terminator: a statement ends at a newline unless
+# the line ends mid-expression, or the next line continues it (a chained
+# call, an elvis, a boolean operator). A control-flow header whose body is
+# on the next line (`if (c)` / `else`) and an annotation line bind to what
+# follows them.
+_KT_TRAILING_CONT_RE = re.compile(
+    r'(?:[-+*/%=<>!&|^,(\[.:?]|->|\b(?:else|in|is|as|return|throw|val|var|fun|class|object|interface))\s*$')
+_KT_HEADER_RE = re.compile(r'^\s*(?:\}\s*)?(?:(?:else\s+)?if|while|for|when)\s*\(.*\)\s*$')
+_KT_CONTINUATION_RE = re.compile(
+    r'^\s*(?:\.|\?\.|\?:|!!|&&|\|\||[-+*/%]|==|!=|<|>|\bas\b|\bis\b|\bin\b|->|:|\(|\[|\bwhere\b|\bby\b|=)')
+
+
+def _kotlin_line_may_end_segment(line: str, nxt: Optional[str]) -> bool:
+    code = _C_LINE_COMMENT_RE.sub('', line).strip()
+    if '/*' in code:
+        code = code.split('/*', 1)[0].strip()
+    if not code:
+        return True
+    if code.startswith('@') and not re.match(r'@\w+(?:\([^)]*\))?\s+\S', code):
+        return False                 # annotation on the next line's declaration
+    if _KT_TRAILING_CONT_RE.search(code) or _KT_HEADER_RE.match(code):
+        return False
+    return not (nxt is not None and _KT_CONTINUATION_RE.match(nxt))
+
+
 _R_TRAILING_CONT_RE = re.compile(
     r'(?:[-+*/^<>=!&|~?,([{]|%[\w.]*%|<-|<<-|->|\bin\b|\belse\b)\s*$')
 _R_CONTINUATION_RE = re.compile(
@@ -1123,6 +1215,14 @@ def _compute_segment_boundaries(content: str, language: str) -> List[int]:
         # a line whose code part ends a statement, opens/closes a block,
         # or is a bare macro invocation / label may end a segment.
         if lang == "clang" and not _c_line_may_end_segment(line):
+            continue
+        # Java: the same rule, stricter. A statement ends with `;` or a
+        # closing `}`; a line ending in `)` is an `if (...)`/`for (...)`
+        # header whose body is on the next line, and one ending in an
+        # identifier is an annotation or a split declaration.
+        if lang in ("java", "csharp") and not _java_line_may_end_segment(line):
+            continue
+        if lang == "kotlin" and not _kotlin_line_may_end_segment(line, nxt):
             continue
         # MLIR: a multi-line op continues on lines that start with `:`,
         # `->`, `ins(`/`outs(`, `{`, an operand list (`%a, %b, %c`) or an

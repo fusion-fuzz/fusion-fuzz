@@ -1,0 +1,4 @@
+kotlin-src
+*.log
+seeds
+kotlinc

@@ -13,6 +13,12 @@ from core.fusion.langs.cpython import (
     CPythonDeclarationFusionStrategy, CPythonFusionStrategy,
     CPythonStateFusionStrategy,
 )
+from core.fusion.langs.csharp import (
+    CSharpDeclarationFusionStrategy, CSharpFusionStrategy, CSharpStateFusionStrategy,
+)
+from core.fusion.langs.kotlin import (
+    KotlinDeclarationFusionStrategy, KotlinFusionStrategy, KotlinStateFusionStrategy,
+)
 from core.fusion.langs.fortran import (
     FlangDeclarationFusionStrategy, FlangFusionStrategy, FlangStateFusionStrategy,
     LFortranDeclarationFusionStrategy, LFortranFusionStrategy,
@@ -24,6 +30,9 @@ from core.fusion.langs.go import (
 from core.fusion.langs.haskell import (
     HaskellDeclarationFusionStrategy, HaskellFusionStrategy,
     HaskellStateFusionStrategy,
+)
+from core.fusion.langs.java import (
+    JavaDeclarationFusionStrategy, JavaFusionStrategy, JavaStateFusionStrategy,
 )
 from core.fusion.langs.javascript import (
     V8DeclarationFusionStrategy, V8FusionStrategy, V8StateFusionStrategy,
@@ -182,8 +191,20 @@ STRATEGY_REGISTRY = {
     "spidermonkey": _StrategySet("projects/spidermonkey", V8FusionStrategy,
                                  V8DeclarationFusionStrategy,
                                  V8StateFusionStrategy),
+    "jsc":      _StrategySet("projects/jsc",      V8FusionStrategy,
+                             V8DeclarationFusionStrategy, V8StateFusionStrategy),
     "go":       _StrategySet("projects/go",       GoFusionStrategy,
                              GoDeclarationFusionStrategy, GoStateFusionStrategy),
+    # OpenJDK: javac and HotSpot both consume Java source (the driver
+    # compiles, then runs), so one strategy set serves both targets.
+    "openjdk":  _StrategySet("projects/openjdk",  JavaFusionStrategy,
+                             JavaDeclarationFusionStrategy, JavaStateFusionStrategy),
+    # .NET: Roslyn compiles, RyuJIT runs; one C# strategy set for both.
+    "dotnet":   _StrategySet("projects/dotnet",   CSharpFusionStrategy,
+                             CSharpDeclarationFusionStrategy, CSharpStateFusionStrategy),
+    # Kotlin: K2 compiles the child to JVM bytecode, HotSpot runs it.
+    "kotlin":   _StrategySet("projects/kotlin",   KotlinFusionStrategy,
+                             KotlinDeclarationFusionStrategy, KotlinStateFusionStrategy),
     # XLA consumes HLO text modules; core/syntax/hlo.py reads and writes them.
     "tvm":      _StrategySet("projects/tvm",      TVMFusionStrategy,
                              TVMDeclarationFusionStrategy, TVMStateFusionStrategy),

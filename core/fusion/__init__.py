@@ -23,6 +23,12 @@ from core.fusion.langs.cpython import (
     CPythonFusionStrategy, CPythonStateFusionStrategy,
     CPythonDeclarationFusionStrategy,
 )
+from core.fusion.langs.csharp import (
+    CSharpFusionStrategy, CSharpStateFusionStrategy, CSharpDeclarationFusionStrategy,
+)
+from core.fusion.langs.kotlin import (
+    KotlinFusionStrategy, KotlinStateFusionStrategy, KotlinDeclarationFusionStrategy,
+)
 from core.fusion.langs.fortran import (
     FlangFusionStrategy, FlangStateFusionStrategy, FlangDeclarationFusionStrategy,
     LFortranFusionStrategy, LFortranStateFusionStrategy,
@@ -34,6 +40,9 @@ from core.fusion.langs.go import (
 from core.fusion.langs.haskell import (
     HaskellFusionStrategy, HaskellStateFusionStrategy,
     HaskellDeclarationFusionStrategy,
+)
+from core.fusion.langs.java import (
+    JavaFusionStrategy, JavaStateFusionStrategy, JavaDeclarationFusionStrategy,
 )
 from core.fusion.langs.javascript import (
     V8FusionStrategy, V8StateFusionStrategy, V8DeclarationFusionStrategy,
@@ -88,7 +97,10 @@ __all__ = [
     "ClangStateFusionStrategy", "CUDAFusionStrategy",
     "CUDADeclarationFusionStrategy", "CUDAStateFusionStrategy",
     "CPythonFusionStrategy", "CPythonStateFusionStrategy",
-    "CPythonDeclarationFusionStrategy", "FlangFusionStrategy",
+    "CPythonDeclarationFusionStrategy", "JavaFusionStrategy", "JavaStateFusionStrategy",
+    "CSharpFusionStrategy", "CSharpStateFusionStrategy", "CSharpDeclarationFusionStrategy",
+    "KotlinFusionStrategy", "KotlinStateFusionStrategy", "KotlinDeclarationFusionStrategy",
+    "JavaDeclarationFusionStrategy", "FlangFusionStrategy",
     "FlangStateFusionStrategy", "FlangDeclarationFusionStrategy",
     "LFortranFusionStrategy", "LFortranStateFusionStrategy",
     "LFortranDeclarationFusionStrategy", "GoFusionStrategy",

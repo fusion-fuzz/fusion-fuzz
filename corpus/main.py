@@ -106,7 +106,7 @@ FAMILIES = {
     "go":         Family("go", "Go", ("go",)),
     "swift":      Family("swift", "Swift", ("swift",)),
     "haskell":    Family("haskell", "Haskell", ("haskell",)),
-    "javascript": Family("javascript", "JavaScript", ("v8", "spidermonkey")),
+    "javascript": Family("javascript", "JavaScript", ("v8", "spidermonkey", "jsc")),
     "fortran":    Family("fortran", "Fortran", ("flang", "lfortran")),
     "mlir":       Family("mlir", "MLIR", ("mlir", "triton")),
     "wgsl":       Family("wgsl", "WGSL", ("tint", "naga")),
@@ -132,6 +132,17 @@ FAMILIES = {
     # `@I.ir_module` and the runner rejects anything else.
     "tvmscript":  Family("tvmscript", "TVMScript (a TVM @I.ir_module class)",
                          ("tvm",)),
+    # javac and HotSpot both read Java source. Not an --auto candidate:
+    # adding a family must not move translation budget by itself.
+    "java":       Family("java", "Java: one compilation unit whose public "
+                         "class has a `public static void main(String[])`",
+                         ("openjdk",), auto=False),
+    # Roslyn and RyuJIT both start from C# source; same --auto rule.
+    "csharp":     Family("csharp", "C#: one file whose class has an xunit "
+                         "`[Fact] public static int TestEntryPoint()` returning 100 "
+                         "on success", ("dotnet",), auto=False),
+    "kotlin":     Family("kotlin", "Kotlin: one file with top-level declarations and a "
+                         "`fun box(): String` returning \"OK\" on success", ("kotlin",), auto=False),
 }
 
 # Seed languages (the corpus `language` column) and the family each one
@@ -144,7 +155,7 @@ LANGUAGE_FAMILY = {
     "fortran": "fortran", "mlir": "mlir", "wgsl": "wgsl", "ruby": "ruby",
     "typescript": "typescript", "r": "r", "julia": "julia",
     "cuda": "cuda", "lean": "lean", "mojo": "mojo", "hlo": "hlo",
-    "tvmscript": "tvmscript", "wat": "wat",
+    "tvmscript": "tvmscript", "wat": "wat", "java": "java", "csharp": "csharp", "kotlin": "kotlin",
 }
 
 # What each project's seeds are written in, by file extension. Used to
@@ -154,7 +165,7 @@ PROJECT_EXTENSIONS = {
     "gcc": (".c", ".cc", ".cpp", ".C"), "clang": (".c", ".cpp", ".cc", ".m", ".mm"),
     "cpython": (".py",), "php": (".phpt",), "rust": (".rs",), "go": (".go",),
     "swift": (".swift",), "haskell": (".hs",), "v8": (".js", ".mjs"),
-    "spidermonkey": (".js", ".mjs"), "flang": (".f90", ".f", ".F90", ".f95"),
+    "spidermonkey": (".js", ".mjs"), "jsc": (".js", ".mjs"), "flang": (".f90", ".f", ".F90", ".f95"),
     "lfortran": (".f90", ".f", ".F90", ".f95"), "mlir": (".mlir",),
     "triton": (".mlir",), "tint": (".wgsl",), "naga": (".wgsl",),
     "ruby": (".rb",), "typescript": (".ts", ".tsx", ".mts", ".cts"),
@@ -162,6 +173,7 @@ PROJECT_EXTENSIONS = {
     "lean": (".lean",), "mojo": (".mojo",), "xla": (".hlo", ".hlotxt"),
     "tvm": (".py",),
     "wabt": (".wat",), "wasmedge": (".wat",), "wamr": (".wat",),
+    "openjdk": (".java",), "dotnet": (".cs",), "kotlin": (".kt",),
 }
 
 PROJECT_FAMILY = {p: fam for fam, f in FAMILIES.items() for p in f.projects}
@@ -1478,7 +1490,7 @@ def cmd_import(args, conn: sqlite3.Connection):
 # language, and for those the corpus needs no translation at all — only a
 # different query.
 #
-#     c/cpp   -> gcc, clang          javascript -> v8, spidermonkey
+#     c/cpp   -> gcc, clang          javascript -> v8, spidermonkey, jsc
 #     wgsl    -> tint, naga          fortran    -> flang, lfortran
 #     mlir    -> mlir, triton
 #
@@ -1513,7 +1525,7 @@ EXT_TO_LANGUAGE = {
     ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".ii": "cpp",
     ".m": "objc", ".mm": "objcpp",
     ".rs": "rust", ".py": "python", ".js": "javascript", ".mjs": "javascript",
-    ".swift": "swift", ".go": "go", ".hs": "haskell",
+    ".swift": "swift", ".go": "go", ".hs": "haskell", ".java": "java", ".cs": "csharp", ".kt": "kotlin",
     ".f90": "fortran", ".f95": "fortran", ".f": "fortran", ".cuf": "fortran",
     ".F90": "fortran", ".F95": "fortran", ".F": "fortran", ".CUF": "fortran",
     ".wgsl": "wgsl", ".mlir": "mlir", ".phpt": "phpt", ".php": "phpt",
@@ -1741,7 +1753,7 @@ _BLOCK_HS   = re.compile(r"\{-.*?-\}", re.S)
 # `#` is the C preprocessor, not a comment: stripping it would delete
 # #include and #define, which is most of what a C test file says.
 SLASH_LANGS = {"c", "cpp", "objc", "objcpp", "rust", "javascript", "swift",
-               "go", "wgsl", "mlir", "typescript", "cuda", "hlo"}
+               "go", "wgsl", "mlir", "typescript", "cuda", "hlo", "java", "csharp", "kotlin"}
 
 
 # `#` to end of line. "tvm" is the type tvm's parser writes, for TVMScript.

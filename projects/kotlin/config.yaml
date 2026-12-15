@@ -1,0 +1,40 @@
+project_name: "kotlin"
+
+execution:
+  # projects/kotlin/driver.py builds the real commands (a warm kotlinc per
+  # worker, then java on the launcher); this is only BaseDriver's fallback.
+  command: "kotlinc {seed_path}"
+  # Per compilation, on a warm server (a fused box test takes 0.5-2 s).
+  timeout: 60
+  # Running the box functions.
+  run_timeout: 15
+  # Each worker keeps a compiler JVM of heap_mb.
+  concurrency: 6
+  heap_mb: 1024
+  # Share of deterministic children whose clean run is repeated with the
+  # backend's bytecode optimisations toggled and compared
+  # (analyzer.compare_runs).
+  differential_probability: 0.4
+
+analysis:
+  # The driver reports exactly 1 for "kotlinc rejected it".
+  error_return_codes: [1]
+  # A test whose parts live in other files fails alone, and so do its
+  # children.
+  drop_seeds_failing_alone: true
+  # The coarse net; projects/kotlin/analyzer.py makes the decision.
+  crash_patterns:
+    - "exception: "
+    - "Backend Internal error"
+    - "[IR VALIDATION]"
+  syntax_patterns:
+    - "error: "
+
+paths:
+  seed_source: "projects/kotlin/seeds"
+  seed_corpus: "projects/kotlin/corpus.db"
+
+  seed_exclude_patterns:
+    # Reads files, starts processes or depends on the machine.
+    - pattern: '\bProcessBuilder\b|\bRuntime\.getRuntime\(\)\.exec\b|\bSystem\.exit\b'
+      reason: "leaves the process"

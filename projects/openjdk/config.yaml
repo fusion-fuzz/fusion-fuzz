@@ -1,0 +1,65 @@
+project_name: "openjdk"
+
+execution:
+  # projects/openjdk/driver.py builds the real commands (javac, then java
+  # with drawn VM flags) per seed; this is only BaseDriver's fallback.
+  command: "javac {seed_path}"
+  # Per tool invocation. javac on the fastdebug VM takes 1.5-3 s; a run
+  # under -Xcomp compiles every method it calls before running it, and a
+  # fastdebug C2 with stress flags is several times slower again.
+  timeout: 60
+  run_timeout: 40
+  # Each execution is two JVMs one after the other, each capped with
+  # -Xmx (the JVM reserves its heap, code cache and class space up front,
+  # so `ulimit -v` cannot be used as the cap: it kills the VM at startup).
+  # 10 at once on 16 cores with -XX:ActiveProcessorCount=2 per VM.
+  concurrency: 10
+  heap_mb: 768
+
+analysis:
+  # javac exits 1 for a rejected program (2 for bad command-line usage);
+  # the driver reports exactly 1 for "javac rejected it".
+  error_return_codes: [1]
+  # A seed javac rejects on its own (a helper class from a directory the
+  # corpus does not include, an API removed since the test was written)
+  # produces children rejected at the same place.
+  drop_seeds_failing_alone: true
+  # The coarse net; projects/openjdk/analyzer.py makes the decision.
+  crash_patterns:
+    - "# A fatal error has been detected by the Java Runtime Environment"
+    - "An exception has occurred in the compiler"
+  syntax_patterns:
+    - "error:"
+    - "cannot find symbol"
+    - "incompatible types"
+
+paths:
+  seed_source: "projects/openjdk/seeds"
+  seed_corpus: "projects/openjdk/corpus.db"
+
+  seed_exclude_patterns:
+    # Tests that drive another JVM (ProcessTools, the IR framework, jcmd,
+    # CDS dumps, JDI): the fused program would run in the child, under
+    # flags the test chose, and the parent only parses its output.
+    - pattern: '(?m)^\s*import\s+(?:static\s+)?(?:jdk\.test\.lib\.(?:process|cds|jfr|containers|apps|dcmd|security|jvmti|helpers|compiler|artifacts|SA|management)|compiler\.lib\.ir_framework|toolbox|com\.sun\.jdi|jdk\.jfr|jdk\.test\.lib\.(?:JDKToolLauncher|JDKToolFinder))\b'
+      reason: "drives a child JVM or an external tool"
+    # WhiteBox needs the VM started with -Xbootclasspath/a and
+    # -XX:+WhiteBoxAPI, and lets a test call VM internals directly — a
+    # crash through it says nothing about the code under test.
+    - pattern: '\b(?:jdk\.test\.whitebox|sun\.hotspot\.WhiteBox|WhiteBox\.getWhiteBox)\b'
+      reason: "uses the WhiteBox API"
+    - pattern: '\bProcessBuilder\b|Runtime\.getRuntime\(\)\.exec\b'
+      reason: "spawns a process"
+    # Native libraries the build does not produce for the test suite.
+    - pattern: '\bSystem\.load(?:Library)?\s*\('
+      reason: "loads a JNI test library"
+    - pattern: '\b(?:ServerSocket|DatagramSocket|SocketChannel|HttpClient|HttpURLConnection|InetAddress)\b'
+      reason: "uses the network"
+    # Raw-address Unsafe: a fused program can make the address anything,
+    # and a SIGSEGV there is the program's fault, not the VM's.
+    # (analyzer.py also refuses a signal from any program using Unsafe.)
+    - pattern: '\b(?:allocateMemory|freeMemory|reallocateMemory|putAddress|copyMemory|setMemory)\s*\(|UNSAFE\.(?:get|put)\w*\(\s*(?:0|null|-?\d+L?)\s*[,)]'
+      reason: "uses raw-address Unsafe accessors"
+    # Asks the VM to crash or exit through its own debugging hooks.
+    - pattern: '-XX:(?:\+|-)?(?:CrashOnOutOfMemoryError|ErrorHandlerTest|TestCrashInErrorHandler|CICrashAt|StopInterpreterAt|AbortVMOnException)\b'
+      reason: "asks the VM to crash"

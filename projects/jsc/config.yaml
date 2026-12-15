@@ -1,0 +1,53 @@
+project_name: "jsc"
+
+execution:
+  # projects/jsc/driver.py builds the real command (shell path, option
+  # groups) per seed; this is only BaseDriver's fallback.
+  command: "jsc {seed_path}"
+  # The shell starts in 0.05 s; a Debug build under --collectContinuously
+  # or --validateGraphAtEachPhase is an order of magnitude slower, and the
+  # driver's --watchdog ends the script itself at watchdog_ms.
+  timeout: 20
+  watchdog_ms: 8000
+  concurrency: 10
+  # --gcMaxHeapSize per process, in MB (`ulimit -v` would kill the shell
+  # at startup: the Gigacage reserves its address space up front).
+  heap_mb: 2048
+
+analysis:
+  # The coarse net; projects/jsc/analyzer.py makes the decision.
+  crash_patterns:
+    - "ASSERTION FAILED"
+    - "VALIDATION FAILURE"
+    - "validation failed"
+    - "SHOULD NEVER BE REACHED"
+  # An uncaught exception is the expected outcome of joining two
+  # unrelated programs, not a finding. jsc prints "Exception: TypeError:
+  # ..." and exits 3.
+  syntax_patterns:
+    - "SyntaxError"
+    - "ReferenceError"
+    - "TypeError"
+    - "RangeError"
+
+paths:
+  seed_source: "projects/jsc/seeds"
+  seed_corpus: "projects/jsc/corpus.db"
+
+  seed_exclude_patterns:
+    # load() pulls in a sibling file (./resources/...); a fused seed no
+    # longer sits next to it.
+    - pattern: '(?m)^\s*load\s*\('
+      reason: "loads a helper file that is not in the corpus"
+    - pattern: '(?m)^//@\s*(?:skip|slow|memoryHog|exclusive|crashOK)\b'
+      reason: "skipped, slow or memory-hungry by its own directive"
+    - pattern: '(?m)^\s*(?:import|export)\s+(?:\{|\*|default\b|[\w$]+\s+from)'
+      reason: "ES module; cannot be fused as a script"
+    # $vm is off in the driver (its functions take raw cells and crash on
+    # purpose on wrong arguments); a seed built on it tests nothing.
+    - pattern: '\$vm\.'
+      reason: "needs $vm (--useDollarVM)"
+    # Shell functions that touch files, abort on demand, or exercise the
+    # allocator rather than the engine.
+    - pattern: '\b(?:readFile|writeFile|openFile|read|write|fuzzilli|failNextNewCodeBlock|flashHeapAccess|mallocInALoop|dropAllLocks|sleepSeconds|abort)\s*\('
+      reason: "uses a shell function outside the engine's semantics"

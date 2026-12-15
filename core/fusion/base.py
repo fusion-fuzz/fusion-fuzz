@@ -32,6 +32,7 @@ class FusionStrategy(abc.ABC):
         "naga": "//", "wgsl": "//", "ruby": "#", "typescript": "//", "r": "#",
         "mojo": "#", "tvm": "#",
         "julia": "#", "xla": "//", "lean": "--", "wat": ";;",
+        "java": "//", "csharp": "//", "kotlin": "//",
     }
 
     def _tag(self, kind: str) -> str:

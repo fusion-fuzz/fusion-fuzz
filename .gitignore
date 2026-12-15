@@ -249,3 +249,29 @@ projects/wamr/build-*/
 projects/wasmedge/wasmedge-src/
 projects/wasmedge/wasmedge-build/
 projects/wasmedge/deps/
+
+# OpenJDK
+projects/openjdk/jdk-src/
+projects/openjdk/bootjdk/
+projects/openjdk/seeds/
+projects/openjdk/testlib-classes/
+projects/openjdk/javac.jsa
+
+# .NET
+projects/dotnet/runtime-src/
+projects/dotnet/nuget/
+projects/dotnet/seeds/
+projects/dotnet/runner/bin/
+projects/dotnet/*.log
+
+# JavaScriptCore
+projects/jsc/webkit-src/
+projects/jsc/seeds/
+projects/jsc/*.log
+
+# Kotlin
+projects/kotlin/kotlin-src/
+projects/kotlin/dl/
+projects/kotlin/seeds/
+projects/kotlin/server/bin/
+projects/kotlin/*.log

@@ -1,0 +1,56 @@
+project_name: "dotnet"
+
+execution:
+  # projects/dotnet/driver.py builds the real commands (csc, then corerun
+  # with drawn JIT configurations) per seed; this is only BaseDriver's
+  # fallback.
+  command: "dotnet csc.dll {seed_path}"
+  # Per tool invocation. csc on a fused test takes about 1 s.
+  timeout: 60
+  # A run on the Checked runtime; GCStress and JitStress make it several
+  # times slower than Release.
+  run_timeout: 30
+  concurrency: 10
+  # DOTNET_GCHeapHardLimit per process (`ulimit -v` cannot cap .NET: the
+  # GC reserves its whole address range up front).
+  heap_mb: 768
+  # Share of deterministic children whose clean run is repeated at
+  # MinOpts and compared (analyzer.compare_runs).
+  differential_probability: 0.6
+  # Share of compiles with Roslyn's optimiser off (the suite's _d tests):
+  # different IL shapes for the JIT.
+  debug_compile_probability: 0.25
+
+analysis:
+  # csc exits 1 for a rejected program; the driver reports exactly 1 for
+  # "csc rejected it".
+  error_return_codes: [1]
+  # A test that needs another file of its directory (a multi-file test's
+  # helper) fails to compile alone, and so do its children.
+  drop_seeds_failing_alone: true
+  # The coarse net; projects/dotnet/analyzer.py makes the decision.
+  crash_patterns:
+    - "Assert failure(PID"
+    - "Fatal error."
+    - "error CS8751"
+  syntax_patterns:
+    - "error CS"
+
+paths:
+  seed_source: "projects/dotnet/seeds"
+  seed_corpus: "projects/dotnet/corpus.db"
+
+  seed_exclude_patterns:
+    # Out-of-process tests: they start another runtime and judge its exit.
+    - pattern: '\bProcessStartInfo\b|\bProcess\.Start\b|\bRemoteExecutor\b|\bRequiresProcessIsolation\b'
+      reason: "starts another process"
+    # Asks the runtime to fail on purpose.
+    - pattern: '\bEnvironment\.FailFast\b'
+      reason: "fails the process on purpose"
+    # Native test libraries the build does not produce here.
+    - pattern: '\[\s*(?:DllImport|LibraryImport)\s*\(\s*"(?!libc|kernel32|libSystem)'
+      reason: "P/Invokes a native test library"
+    # The JIT's disassembly checks: comments asserting codegen, run by
+    # FileCheck, not by the test.
+    - pattern: '//\s*(?:X64|ARM64|X86|ARM)-(?:FULL-LINE|NOT|CHECK)'
+      reason: "a disassembly-check test"
