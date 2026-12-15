@@ -17,9 +17,11 @@ output/
 # Project-Specific Downloads & Artifacts
 # ---------------------------------
 
-# corpus/ ships only the bug corpus database
+# corpus/ ships the bug corpus database and the one tool that builds it;
+# its local config, ledgers and scratch files stay out
 corpus/*
 !corpus/corpus.db
+!corpus/main.py
 
 # Generated SQLite Databases (Corpus, Knowledge Bases)
 *.db

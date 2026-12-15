@@ -69,7 +69,8 @@ program's state flows into the other's operations.
    `corpus/corpus.db` are added as well. That corpus holds reproducers of
    past bugs in many targets, each translated into the other targets'
    languages, so a PHP use-after-free reproducer can seed a Python, Ruby or
-   JavaScript campaign. It is fetched with Git LFS.
+   JavaScript campaign. It is fetched with Git LFS, and `corpus/main.py`
+   rebuilds, extends and translates it (`python3 corpus/main.py --help`).
 2. **Pre-analysis** (`--pre-analysis`). Every seed runs once on its own. This
    drops seeds that fail without fusion, and records per-seed metadata that
    the strategies use: defined names, live variables at each program point,
@@ -230,7 +231,9 @@ projects/<target>/   one adapter per target
   setup.py             how to build it (from source, with sanitizers)
   config.yaml          execution limits, crash and syntax patterns
   Dockerfile           build environment, where applicable
-corpus/corpus.db     the bug corpus used by --bug-corpus (Git LFS)
+corpus/              seed migration
+  corpus.db            the bug corpus used by --bug-corpus (Git LFS)
+  main.py              builds the corpus and translates seeds across languages with an LLM
 tools/               measurement and triage scripts (valid rate, oracle self-test, reducers)
 tests/               unit and regression tests
 ```
