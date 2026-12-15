@@ -2,7 +2,7 @@
 """
 Minimise a wabt / wasmedge / wamr crash bundle.
 
-    python3 tools/wat_reduce.py output/bugs/wamr/<bundle> [--signature SIG]
+    python3 tools/triage/wat_reduce.py output/bugs/wamr/<bundle> [--signature SIG]
 
 Replays the bundle's test.sh (the exact tool, mode and flags that crashed)
 on candidate modules and keeps a candidate only when it still crashes with
@@ -24,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
 import yaml  # noqa: E402

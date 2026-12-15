@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/oracle_selftest.py — check that a project's crash oracle fires on
+tools/triage/oracle_selftest.py — check that a project's crash oracle fires on
 the outputs it is meant to catch and stays quiet on the ones it is not.
 
 An adapter's oracle is two lines of pattern matching and it decides
@@ -9,8 +9,8 @@ are the program's fault (R's "unimplemented type" was one), and one that
 is too narrow silently reports nothing at all for days. Neither shows up
 in the validity rate. This pins both directions with recorded outputs.
 
-    python3 tools/oracle_selftest.py [project ...]
-    python3 tools/oracle_selftest.py --sweep [project ...]
+    python3 tools/triage/oracle_selftest.py [project ...]
+    python3 tools/triage/oracle_selftest.py --sweep [project ...]
 
 The first form runs the recorded cases below. `--sweep` instead replays
 every saved bundle's own test.out through its project's oracle: a kept
@@ -34,13 +34,14 @@ to CASES: (name, text the interpreter/compiler produced, is it a bug).
 
 import importlib.util
 import os
+import re
 import sys
 
 import yaml
 
 # Run from anywhere: the drivers import `core.driver`, which is only
 # importable with the repository root on the path.
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _ROOT)
 
 CASES = {

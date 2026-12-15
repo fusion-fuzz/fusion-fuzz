@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/seedstats.py — what --pre-analysis / --dry-run learned about a
+tools/validity/seedstats.py — what --pre-analysis / --dry-run learned about a
 project's seeds, by seed type.
 
 A fused child can only be valid if both parents are, so the share of
@@ -10,8 +10,8 @@ prints the distribution per seed type (project seeds vs. the injected
 bug corpus), so the corpus half of an invalid rate can be told apart from
 the fusion half.
 
-    python3 tools/seedstats.py --project go
-    python3 tools/seedstats.py --project php --by-dir   # per source directory
+    python3 tools/validity/seedstats.py --project go
+    python3 tools/validity/seedstats.py --project php --by-dir   # per source directory
 """
 import argparse
 import collections

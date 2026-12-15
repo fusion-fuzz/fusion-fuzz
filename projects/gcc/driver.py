@@ -138,7 +138,7 @@ class GCCDriver(BaseDriver):
         if random.random() > 0.3 or need_rank > self._CXX_RANK["17"]:
             # C89 rejects `//` comments and mixed declarations outright:
             # a seed written with them cannot be valid under -std=c89/gnu89
-            # (tools/flagnoise.py: 1 in 3 of gcc's flag-induced rejects).
+            # (tools/validity/flagnoise.py: 1 in 3 of gcc's flag-induced rejects).
             if not facts["is_cxx"] and ("//" in content or re.search(r'\bfor\s*\(\s*(?:int|unsigned|long|size_t)\b', content)):
                 stds = [x for x in stds if not x.endswith("89")]
             if facts["is_cxx"]:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/flagnoise.py — how often does the driver's *random flag draw* alone
+tools/validity/flagnoise.py — how often does the driver's *random flag draw* alone
 reject a seed that passed pre-analysis?
 
 Fused children are judged with the same random flags the fuzzer uses, so a
@@ -10,12 +10,12 @@ without any fusion being involved. This runs N seeds with rc=0 from
 pre-analysis K times each through the project driver and reports the share
 of executions rejected, with the failure classes.
 
-    python3 tools/flagnoise.py --project lfortran [--seeds 60 --repeat 3]
+    python3 tools/validity/flagnoise.py --project lfortran [--seeds 60 --repeat 3]
 """
 import argparse, collections, os, random, sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tools.validrate import load_corpus, first_diagnostic, normalise   # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from tools.validity.validrate import load_corpus, first_diagnostic, normalise   # noqa: E402
 from core.config_loader import load_project_config                    # noqa: E402
 from core.driver import get_driver                                    # noqa: E402
 from core.orchestrator import FusionFuzzLoop                          # noqa: E402

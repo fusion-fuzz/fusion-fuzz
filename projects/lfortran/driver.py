@@ -44,7 +44,7 @@ class LfortranDriver(BaseDriver):
         "--cpp",
         # `-g` dropped: this build has no runtime stacktrace support, so
         # every -g run ends in "The `runtime stacktrace` is not enabled"
-        # (7 of 38 flag-induced rejections in tools/flagnoise.py).
+        # (7 of 38 flag-induced rejections in tools/validity/flagnoise.py).
     ]
 
     _FIXED_FORM_EXTS = (".f", ".F")

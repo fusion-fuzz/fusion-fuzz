@@ -22,7 +22,7 @@ _CRASH_ANCHORS = [
     # Anchors the list was missing, each the first line of a whole
     # project's crash reports. Without them those bundles were saved with
     # only the *tail* of the output — hundreds of stack frames and no line
-    # saying what failed. tools/oracle_selftest.py --sweep found 14 such
+    # saying what failed. tools/triage/oracle_selftest.py --sweep found 14 such
     # bundles (rust 5, swift 8, gcc 1): replaying their saved output
     # through their own oracle reported nothing, because the line the
     # oracle looks for had been truncated away.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/prereduce.py — shrink a saved crash bundle without knowing its
+tools/triage/prereduce.py — shrink a saved crash bundle without knowing its
 language, using the bundle's own test.sh as the reproduce command.
 
 Why this exists. Every adapter has a reduce.py that deletes one line at
@@ -13,7 +13,7 @@ eighth — which is what actually removes 90% of a machine-generated file,
 and it does it against `test.sh`, so it needs no per-language knowledge
 and works on all sixteen projects.
 
-    python3 tools/prereduce.py output/bugs/<project>/<bundle> [options]
+    python3 tools/triage/prereduce.py output/bugs/<project>/<bundle> [options]
 
       --signal TEXT   the string that means "still the same crash"
                       (default: the longest fragment of the README key

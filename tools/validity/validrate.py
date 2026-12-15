@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/validrate.py — measure the fused-program validity rate of one project
+tools/validity/validrate.py — measure the fused-program validity rate of one project
 over a fixed, reproducible sample, and classify the failures.
 
 Why a separate tool
@@ -31,7 +31,7 @@ What it does
 
 Run inside the project's container, from the repo root:
 
-    python3 tools/validrate.py --project php --seeds 200 --pairs 300 \
+    python3 tools/validity/validrate.py --project php --seeds 200 --pairs 300 \
         --sample-seed 1 --tag baseline
 
 The RNG seed governs seed sampling, pair selection and every random choice
