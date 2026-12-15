@@ -235,6 +235,9 @@ def test_differential_compares_box_results():
     same = "FFL-RESULT box ret=OK\nFFL-RESULT box_b12 ret=A@99aa77\nFFL-DONE\n"
     diff = "FFL-RESULT box ret=fail\nFFL-RESULT box_b12 ret=A@99aa77\nFFL-DONE\n"
     assert analyzer.compare_runs(ref, same) is None
+    lam_a = "FFL-RESULT box ret=TKt$$Lambda/0x00007f6978001c08@6996db8\nFFL-DONE\n"
+    lam_b = "FFL-RESULT box ret=TKt$$Lambda/0x00007fb7e8001c08@12ab34\nFFL-DONE\n"
+    assert analyzer.compare_runs(lam_a, lam_b) is None
     d = analyzer.compare_runs(ref, diff)
     assert d and d["signature"] == "KOTLIN-DIFF: box"
 

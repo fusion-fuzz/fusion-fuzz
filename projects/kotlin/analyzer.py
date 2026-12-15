@@ -145,9 +145,13 @@ _RESULT_RE = re.compile(r'^FFL-RESULT (\S+) (.*)$', re.M)
 
 
 def results(output):
-    # An object's default toString carries its identity hash.
-    return {m.group(1): re.sub(r'@[0-9a-f]{4,}\b', '@<h>', m.group(2).strip())
-            for m in _RESULT_RE.finditer(output or "")}
+    # An object's default toString carries its identity hash, and a
+    # lambda's class name the address of its hidden class
+    # (`TKt$$Lambda/0x00007f6978001c08`).
+    def norm(v):
+        v = re.sub(r'@[0-9a-f]{4,}\b', '@<h>', v.strip())
+        return re.sub(r'/0x[0-9a-f]+\b', '/0x<a>', v)
+    return {m.group(1): norm(m.group(2)) for m in _RESULT_RE.finditer(output or "")}
 
 
 def compare_runs(ref_out, test_out, facts=None):
