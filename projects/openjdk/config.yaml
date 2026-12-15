@@ -8,7 +8,10 @@ execution:
   # under -Xcomp compiles every method it calls before running it, and a
   # fastdebug C2 with stress flags is several times slower again.
   timeout: 60
-  run_timeout: 40
+  # 20, not 40: in a 100-pair sample, the 9% of runs that took over 20 s
+  # spent 57% of the time (fastdebug stress loops; -Xcomp has compiled
+  # every method by its first call, well before then).
+  run_timeout: 20
   # Each execution is two JVMs one after the other, each capped with
   # -Xmx (the JVM reserves its heap, code cache and class space up front,
   # so `ulimit -v` cannot be used as the cap: it kills the VM at startup).
