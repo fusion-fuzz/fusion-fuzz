@@ -548,9 +548,26 @@ class JavaFusionStrategy(GenericDataflowStrategy):
                         return code_a, self._tag_renamed_lines(code_b, renamed)
         return super().rename_across(code_a, code_b, names_a, names_b)
 
-    def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
-        """Both sides need an entry point; the fused `main` calls them."""
+    def _has_entries(self, parent_a: Seed, parent_b: Seed) -> bool:
         return bool(self._entry(parent_a) and self._entry(parent_b))
+
+    def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
+        """The entry points, and a name to draw: a static field of either
+        side's entry class (fuse() swaps roles toward it). With none on
+        either side the rename has nothing the donor can see, and the
+        child was the host unchanged (19% of a campaign's iterations)."""
+        if not self._has_entries(parent_a, parent_b):
+            return False
+        return bool(self._visible_names_cached(parent_a.content or "")
+                    or self._visible_names_cached(parent_b.content or ""))
+
+    def _visible_names_cached(self, code: str):
+        cache = self.__dict__.setdefault("_visible_cache", {})
+        if code not in cache:
+            if len(cache) > 4096:
+                cache.clear()
+            cache[code] = frozenset(self._visible_dataflow_names(code))
+        return cache[code]
 
     @staticmethod
     def _entry(seed: Seed):
@@ -716,6 +733,9 @@ class JavaStateFusionStrategy(StateFusion, JavaFusionStrategy):
     declare (Java forbids redeclaring one in a method), and the parameter
     name, which becomes the host's.
     """
+
+    def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
+        return self._has_entries(parent_a, parent_b)
 
     def _direction_viable(self, host: Seed, donor: Seed) -> bool:
         return bool(self._entry(host) and self._entry(donor))
