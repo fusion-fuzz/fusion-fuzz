@@ -146,10 +146,13 @@ def classify(output, rc=0, facts=None):
         return hit("not_reached", f"{m.group(1).replace(' ', '_')}: {_short(m.group(2))}:{m.group(3)}")
     if is_resource_exhaustion(text):
         return no("resource")
-    if rc in _SIGNALS:
-        return hit("signal", f"SIGNAL: {_SIGNALS[rc]}")
+    # Before the bare signal: with --validateOptions=true the shell
+    # aborts (SIGABRT) on an option it rejects, here a `//@` option whose
+    # value the mutator rewrote.
     if _OPTION_RE.search(text):
         return no("shell_option")
+    if rc in _SIGNALS:
+        return hit("signal", f"SIGNAL: {_SIGNALS[rc]}")
     if _EXCEPTION_RE.search(text):
         return no("exception")
     return no("clean")

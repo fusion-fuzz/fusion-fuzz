@@ -74,6 +74,12 @@ def test_pal_assert_is_named_by_location_and_expression():
            "\tFunction:   LoadFromPInvokeAssemblyDirectory\n\tProcess:    87542\n")
     v = analyzer.classify(out)
     assert v["is_bug"] and v["signature"] == "CLR: vm/nativelibrary.cpp:420 !Path::IsRelative(path)"
+    # A runtime check failing in a program with pointers is where an
+    # out-of-bounds write shows (a stackalloc overrun corrupting the
+    # frame chain): not a finding. A JIT assert in the same program is.
+    assert not analyzer.classify(out, {"uses_unsafe": True})["is_bug"]
+    assert not analyzer.classify(VM_ASSERT, {"uses_unsafe": True})["is_bug"]
+    assert analyzer.classify(JIT_ASSERT, {"uses_unsafe": True})["is_bug"]
 
 
 def test_access_violation_is_a_bug_only_in_safe_code():
@@ -122,6 +128,11 @@ def test_differential_reports_a_different_result_and_ignores_stack_frames():
     assert d["is_bug"] and d["signature"] == "RYUJIT-DIFF: ret vs NullReferenceException"
     d = analyzer.compare_runs(ref, "x=2\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n")
     assert d["signature"] == "RYUJIT-DIFF: stdout"
+    # A frame the optimised run inlined away is one fewer line, not a
+    # different one.
+    two = "e\n   at P.Inner()\n   at P.F()\nPassed.\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
+    one = "e\n   at P.F()\nPassed.\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
+    assert analyzer.compare_runs(two, one) is None
 
 
 def test_differential_skips_nondeterministic_and_unfinished_runs():
@@ -138,6 +149,11 @@ def test_seed_facts():
     assert analyzer.analyze_seed("var r = Vector128.ShuffleNative(a, b);")["nondeterministic"]
     assert analyzer.analyze_seed("ILGenerator il = m.GetILGenerator();")["emits_il"]
     assert not analyzer.analyze_seed("Console.WriteLine(Environment.NewLine);")["nondeterministic"]
+    # beforefieldinit: when a side-effecting static initialiser runs
+    # differs between MinOpts and optimised code.
+    assert analyzer.analyze_seed("public class G { public static int Value = ++Counter; }")["nondeterministic"]
+    assert not analyzer.analyze_seed("static int Value = 3;")["nondeterministic"]
+    assert analyzer.analyze_seed("static int V(int a, __arglist) => a;")["emits_il"]
 
 
 # ---------------------------------------------------------------------------

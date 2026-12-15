@@ -78,3 +78,9 @@ def test_directives_give_options_and_skips():
 def test_jsc_uses_the_javascript_strategies():
     names = {type(s).__name__ for s in get_strategies("jsc")}
     assert names == {"V8FusionStrategy", "V8StateFusionStrategy", "V8DeclarationFusionStrategy"}
+
+
+def test_rejected_option_abort_is_not_a_bug():
+    out = "ERROR: invalid option: --useRegExpBufferBoundaries=-2147483648\nAborted (core dumped)\n"
+    assert not analyzer.classify(out, 134)["is_bug"]
+    assert analyzer.classify("Aborted (core dumped)\n", 134)["is_bug"]

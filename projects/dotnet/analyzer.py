@@ -131,9 +131,17 @@ def classify(output, facts=None):
         if j:
             return hit("jit_assert", f"RYUJIT: {_src(path)}:{line} '{_normalize(j.group(1), 120)}' "
                                      f"during '{j.group(2)}'")
+        if facts.get("uses_unsafe"):
+            # The runtime's own consistency checks (frame chains, GC
+            # refs) are where an out-of-bounds write through a pointer
+            # shows; fusion readily turns a loop bound into one. A JIT
+            # assert above stays a finding: no program input excuses it.
+            return no("unsafe_vm_assert")
         return hit("vm_assert", f"CLR: {_src(path)}:{line} {_normalize(expr, 120)}")
     m = _PAL_ASSERT_RE.search(text)
     if m:
+        if facts.get("uses_unsafe"):
+            return no("unsafe_vm_assert")
         return hit("vm_assert", f"CLR: {_src(m.group(2))}:{m.group(3)} {_normalize(m.group(1), 120)}")
     if _STACK_OVERFLOW_RE.search(text):
         return no("stack_overflow")
@@ -211,10 +219,12 @@ def compare_runs(ref_out, test_out, facts=None):
         return {"kind": "miscompile", "is_bug": True,
                 "signature": f"RYUJIT-DIFF: {_kind(a)} vs {_kind(b)}",
                 "detail": f"{label}: minopts {a} / opt {b}"}
-    sa = _STACKLINE_RE.sub("", _RESULT_RE.sub("", ref_out)).strip()
-    sb = _STACKLINE_RE.sub("", _RESULT_RE.sub("", test_out)).strip()
-    if sa != sb:
-        la, lb = sa.splitlines(), sb.splitlines()
+    # Line lists, not the substituted text: a frame line removed by the
+    # substitution left a blank line in its place, so a frame the
+    # optimised run inlined away shifted every later line.
+    la = [l for l in _STACKLINE_RE.sub("", _RESULT_RE.sub("", ref_out)).splitlines() if l.strip()]
+    lb = [l for l in _STACKLINE_RE.sub("", _RESULT_RE.sub("", test_out)).splitlines() if l.strip()]
+    if la != lb:
         i = next((k for k in range(min(len(la), len(lb))) if la[k] != lb[k]), min(len(la), len(lb)))
         return {"kind": "miscompile", "is_bug": True, "signature": "RYUJIT-DIFF: stdout",
                 "detail": f"line {i + 1}: minopts {la[i] if i < len(la) else '<eof>'!r} / "
@@ -250,7 +260,13 @@ _NONDET_RE = re.compile(
     r"|\bGetHashCode\b|\bHashCode\b|\bnew\s+Random\s*\(\s*\)|\bRandom\.Shared\b|\bGuid\.NewGuid\b"
     r"|\bStackTrace\b|\bStackFrame\b|\bJitInfo\b|\bEnvironment\.(?!NewLine\b)\w+|\bProcess\b"
     r"|\b\w+(?:Native|Unsafe|Estimate)\s*\(|\bIsHardwareAccelerated\b|\bRuntimeFeature\b"
-    r"|\bDebugger\b|\bAppDomain\b|\bAssemblyLoadContext\b")
+    r"|\bDebugger\b|\bAppDomain\b|\bAssemblyLoadContext\b"
+    # A static field initialiser with a side effect (`= ++Counter`): in a
+    # class without a static constructor (beforefieldinit) the runtime may
+    # run it at any point before the first access, and optimised code
+    # runs it at a different point than MinOpts does.
+    r"|\bstatic\s+(?:readonly\s+)?[\w.<>\[\],?]+\s+\w+\s*=\s*(?:\+\+|--)\s*\w"
+    r"|\bstatic\s+(?:readonly\s+)?[\w.<>\[\],?]+\s+\w+\s*=\s*[\w.]+\s*(?:\+\+|--)\s*;")
 
 
 def analyze_seed(content, filename=""):
