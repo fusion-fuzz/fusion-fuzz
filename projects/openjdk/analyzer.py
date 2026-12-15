@@ -85,6 +85,10 @@ _DETAIL_RE = re.compile(r"^#\s+(\S.*)$", re.M)
 # assert on an offset applied to the wrong base.
 _HEAP_CHECK_RE = re.compile(r"^share/gc/|^share/prims/unsafe\.cpp|\boop\b|[Oo]bject should be|klass|not in heap|is_oop|"
                             r"assert_correct|marked|forwarded")
+# Any VM check failing under an Unsafe entry point (an alignment assert
+# while decoding the reference Unsafe_GetReference read at a fused-in
+# offset, say) is about the address the program passed.
+_UNSAFE_FRAME_RE = re.compile(r"^V\s+\[libjvm\.so\+0x[0-9a-f]+\]\s+Unsafe_\w+\(", re.M)
 _SIGNAL_RE = re.compile(r"^#\s+(SIG[A-Z]+) \(0x[0-9a-f]+\) at pc=", re.M)
 # # Problematic frame:
 # # V  [libjvm.so+0x1234]  PhaseIdealLoop::build_loop_late(...)+0x56
@@ -160,7 +164,8 @@ def classify(output, facts=None):
             nl = text.find("\n", m.end())
             d = _DETAIL_RE.match(text, nl + 1) if nl != -1 else None
             detail = _normalize(d.group(1)) if d else ""
-            if facts.get("uses_unsafe") and _HEAP_CHECK_RE.search(f"{src} {detail}"):
+            if facts.get("uses_unsafe") and (_HEAP_CHECK_RE.search(f"{src} {detail}")
+                                             or _UNSAFE_FRAME_RE.search(text)):
                 # Unsafe writes a reference at an offset into whatever
                 # base it is given, and fusion hands it the other seed's
                 # objects: the heap verifier then reports corruption the
@@ -219,7 +224,12 @@ _DENY_OPT_RE = re.compile(
     r"ErrorLogTimeout|UseOSErrorReporting|MallocLimit|DieOnSafepointTimeout|"
     r"CrashGCForDumpingJavaThread|VMThreadStackSize|ThreadStackSize|CompilerThreadStackSize|"
     r"MaxRAM\w*|InitialRAM\w*|MaxHeapSize|InitialHeapSize|MinHeapSize|MaxDirectMemorySize|"
-    r"NativeMemoryTracking|ExitOnOutOfMemoryError|DisableAttachMechanism)\b"
+    r"NativeMemoryTracking|ExitOnOutOfMemoryError|DisableAttachMechanism|"
+    # Node limits come paired with the test's own CompileOnly scope, which
+    # is dropped above: applied to the whole JDK, MaxNodeLimit=1000 makes
+    # C2 assert in JDK internals (JDK-8387067 and its siblings) whatever
+    # the program is.
+    r"MaxNodeLimit|NodeLimitFudgeFactor)\b"
     r"|X(?:mx|ms|mn|ss|bootclasspath\S*|share:dump|log\S*|check\S*|debug|runjdwp\S*|verify\S*)"
     r"|agentlib\S*|agentpath\S*|javaagent\S*|Djava\.security\.manager\S*"
     r"|Djava\.library\.path\S*|Dtest\.\S*|-add-modules|-patch-module|-upgrade-module-path"

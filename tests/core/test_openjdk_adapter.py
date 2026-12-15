@@ -103,6 +103,14 @@ def test_heap_check_in_a_program_using_unsafe_is_not_a_bug():
                    .replace("assert(is_valid()) failed: must be valid 0x00007f1234567890",
                             "assert(byte_offset < p_size) failed: Unsafe access: offset 24 > object's size 16")
     assert not analyzer.classify(bounds, {"uses_unsafe": True})["is_bug"]
+    # Any check under an Unsafe entry point: an alignment assert while
+    # decoding what Unsafe_GetReference read at a fused-in offset.
+    align = ASSERT.replace("share/opto/loopnode.cpp:2345", "share/oops/compressedOops.inline.hpp:57") \
+                  .replace("assert(is_valid()) failed: must be valid 0x00007f1234567890",
+                           "assert(is_object_aligned(result)) failed: address not aligned: 0x00000000deadbeef")
+    align += "V  [libjvm.so+0x21fd260]  Unsafe_GetReference(JNIEnv_*, _jobject*, _jobject*, long)+0x200\n"
+    assert analyzer.classify(align)["is_bug"]
+    assert not analyzer.classify(align, {"uses_unsafe": True})["is_bug"]
     # A compiler assert stays a finding.
     assert analyzer.classify(ASSERT, {"uses_unsafe": True})["is_bug"]
 
@@ -156,6 +164,11 @@ def test_run_options_keep_vm_flags_and_drop_what_the_driver_controls():
     assert facts["run_options"][0] == ["-Xbatch", "-XX:+UnlockDiagnosticVMOptions",
                                        "-XX:LoopUnrollLimit=0"]
     assert facts["run_options"][1] == []
+    # Node limits belong to the test's CompileOnly scope, which is dropped.
+    limits = analyzer.analyze_seed("/*\n * @test\n * @run main/othervm -Xcomp -XX:MaxNodeLimit=1000 "
+                                   "-XX:NodeLimitFudgeFactor=25 -XX:-TieredCompilation T\n */\n"
+                                   "public class T { public static void main(String[] a) {} }\n")
+    assert limits["run_options"][0] == ["-Xcomp", "-XX:-TieredCompilation"]
 
 
 def test_modules_tag_gives_exports_and_whole_modules():
