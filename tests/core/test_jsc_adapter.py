@@ -84,3 +84,17 @@ def test_rejected_option_abort_is_not_a_bug():
     out = "ERROR: invalid option: --useRegExpBufferBoundaries=-2147483648\nAborted (core dumped)\n"
     assert not analyzer.classify(out, 134)["is_bug"]
     assert analyzer.classify("Aborted (core dumped)\n", 134)["is_bug"]
+
+
+def test_two_fuzzer_agents_are_an_option_clash_not_a_bug():
+    out = ("ASSERTION FAILED: Only one FuzzerAgent can be specified at a time.\n!m_fuzzerAgent\n"
+           "/x/Source/JavaScriptCore/runtime/VMInlines.h(103) : void JSC::VM::setFuzzerAgent()\n"
+           "Aborted (core dumped)\n")
+    assert not analyzer.classify(out, 134)["is_bug"]
+    driver = _load("ffl_jsc_driver_test", "projects/jsc/driver.py")
+    d = driver.JSCDriver.__new__(driver.JSCDriver)
+    d.watchdog_ms, d.heap_mb = 8000, 2048
+    opts = d._choose_options({"options": ["--useRandomizingFuzzerAgent=1",
+                                          "--useWideningNumberPredictionFuzzerAgent=1"]})
+    agents = [o for o in opts if "FuzzerAgent=" in o and "seed" not in o]
+    assert agents == ["--useWideningNumberPredictionFuzzerAgent=1"]

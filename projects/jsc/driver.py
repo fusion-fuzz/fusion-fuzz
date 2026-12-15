@@ -31,6 +31,7 @@ every run that draws it.
 """
 
 import os
+import re
 import random
 import shlex
 import shutil
@@ -58,6 +59,9 @@ except ImportError:  # pragma: no cover - direct-load fallback
 
 
 JS_HEAT = os.environ.get("FFL_JSC_HEAT", "1") != "0"
+
+
+_FUZZER_AGENT_RE = re.compile(r"--use\w+FuzzerAgent=(?:true|1)$")
 
 
 def apply_harness(source):
@@ -158,7 +162,11 @@ class JSCDriver(BaseDriver):
             if seen.get(k) == o:
                 out.append(o)
                 seen.pop(k)
-        return out
+        # The VM takes one FuzzerAgent (VM::setFuzzerAgent asserts it);
+        # two parents' `//@` lines can each enable a different one. The
+        # last, as for any other option, wins.
+        agents = [o for o in out if _FUZZER_AGENT_RE.match(o)]
+        return [o for o in out if o not in agents[:-1]]
 
     def execute(self, seed):
         start = time.time()

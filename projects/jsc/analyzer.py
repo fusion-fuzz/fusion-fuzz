@@ -140,6 +140,9 @@ def classify(output, rc=0, facts=None):
         # before any JavaScript runs.
         if _short(m.group(2)).startswith("JavaScriptCore/runtime/Options"):
             return no("shell_option")
+        # Two `//@` lines (one per parent) enabling different fuzzer agents.
+        if expr.startswith("Only one FuzzerAgent"):
+            return no("shell_option")
         return hit("assert", f"ASSERT: {_short(m.group(2))}:{m.group(3)} {_normalize(expr, 100)}")
     m = _NOT_REACHED_RE.search(text)
     if m:
