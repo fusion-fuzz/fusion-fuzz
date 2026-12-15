@@ -1024,7 +1024,7 @@ def run_dryrun_with_metadata(
 
         if needs_run:
             to_run.append(seed)
-        elif not filter_valid or meta.get("rc", -1) == 0:
+        elif not filter_valid or (meta.get("rc", -1) == 0 and not meta.get("crashed")):
             already_done.append(seed)
 
     skipped = len(seeds) - len(to_run)
@@ -1046,6 +1046,7 @@ def run_dryrun_with_metadata(
 
     _thread_local = threading.local()
     from_run: list = []
+    standalone_bugs: list = []
     done_count = 0
     total = len(to_run)
     _CLEANUP_EVERY = 500
@@ -1088,7 +1089,13 @@ def run_dryrun_with_metadata(
         result = _thread_local.driver.execute(run_seed)
 
         # rc/dryrun_done are free once we've executed the seed at all.
-        new_meta = {"dryrun_done": True, "rc": result.return_code}
+        new_meta = {"dryrun_done": True, "rc": result.return_code,
+                    # rc 0 is not "valid" when the oracle saw a bug anyway
+                    # (a JVM target's linkage error in an otherwise clean
+                    # run): such a seed would hand its known bug to every
+                    # child it parents.
+                    "crashed": bool(result.crashed),
+                    "signature": result.signature if result.crashed else None}
         if collect_metadata:
             # Collect metadata using the *original* content for static
             # analysis but the execution result for dynamic analysis.
@@ -1120,8 +1127,10 @@ def run_dryrun_with_metadata(
             if identifier:
                 update_seed_metadata_in_db(db_path, identifier, new_meta)
 
-            if not filter_valid or rc == 0:
+            if not filter_valid or (rc == 0 and not new_meta.get("crashed")):
                 from_run.append(seed_out)
+            elif rc == 0:
+                standalone_bugs.append((seed_out.id, new_meta.get("signature")))
 
             done_count += 1
             if project_name and done_count % _CLEANUP_EVERY == 0:
@@ -1132,6 +1141,12 @@ def run_dryrun_with_metadata(
             if done_count % 500 == 0 or done_count == total:
                 logger.info(f"  {label} progress: {done_count}/{total}")
 
+    if standalone_bugs:
+        logger.warning(
+            f"  {label}: excluded {len(standalone_bugs)} seeds whose plain run "
+            "already shows a bug (each is a finding on its own):")
+        for sid, sig in standalone_bugs:
+            logger.warning(f"    {sid}: {sig}")
     result_seeds = already_done + from_run
     logger.info(
         f"  {label} complete: {len(result_seeds)}/{len(seeds)} seeds returned"

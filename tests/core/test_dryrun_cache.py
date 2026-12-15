@@ -263,6 +263,32 @@ def test_filter_valid_keeps_only_rc_zero():
     assert [s.content for s in kept] == ["good"]
 
 
+def test_filter_valid_drops_seeds_whose_plain_run_is_a_bug():
+    """rc 0 with a bug the oracle saw anyway (a JVM linkage error in an
+    otherwise clean run) is not a valid seed: it would hand that known bug
+    to every child. Also when the verdict comes from the cache."""
+    class _Crash(_FakeResult):
+        def __init__(self, rc):
+            super().__init__(rc)
+            self.crashed = True
+            self.signature = "SIG"
+
+    class _D(_CountingDriver):
+        def execute(self, seed):
+            _CountingDriver.executed.append(seed.content)
+            return _Crash(0) if seed.content == "boom" else _FakeResult(0)
+
+    good = Seed(content="good", metadata={"type": "c", "filename": "g.c"})
+    boom = Seed(content="boom", metadata={"type": "c", "filename": "b.c"})
+    kept = run_dryrun_with_metadata(
+        seeds=[good, boom], driver_factory=lambda: _D(), db_path=None, concurrency=1,
+        timeout=1, project_name="clang", collect_metadata=False, filter_valid=True)
+    assert [s.content for s in kept] == ["good"]
+    assert boom.metadata["crashed"] is True and boom.metadata["signature"] == "SIG"
+    kept, executed = _run([good, boom], collect_metadata=False, filter_valid=True)
+    assert executed == [] and [s.content for s in kept] == ["good"]
+
+
 def test_rc_is_recorded_even_when_not_filtering():
     """rc/dryrun_done are free once the seed has run, so they are recorded
     whether or not the caller asked for validity filtering."""
