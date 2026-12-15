@@ -1,5 +1,6 @@
 """Kotlin fusion strategies (K2 frontend + JVM IR backend)."""
 
+import functools
 import random
 import re
 from dataclasses import dataclass, field
@@ -483,7 +484,42 @@ class KotlinFusionStrategy(GenericDataflowStrategy):
         return super().rename_across(code_a, code_b, names_a, names_b)
 
     def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
-        return bool(box_fun(split_kt_file(parent_a.content or "").body))
+        """A host `box()`, and an edge to draw: a top-level property on
+        either side (fuse() swaps roles toward it), or a `box()` local of
+        either side typed like one the other's `box()` declares. Most box
+        tests have neither; without this gate dataflow was picked for
+        them and produced the host unchanged (56% of a campaign's
+        iterations)."""
+        a, b = parent_a.content or "", parent_b.content or ""
+        if not box_fun(split_kt_file(a).body):
+            return False
+        if self._visible_dataflow_names(a) or self._visible_dataflow_names(b):
+            return True
+        (ta, la), (tb, lb) = _box_local_kinds(a), _box_local_kinds(b)
+        return bool(ta & lb or tb & la)
+
+    def _local_dataflow(self, code_a: str, code_b: str, tag: str) -> Optional[str]:
+        """The edge through `box()` locals, for the common box test with no
+        top-level property: the donor's `box()` body runs after the host's
+        in one scope, and reads of a donor local are rerouted to a host
+        local of the same type declared at the top of the host's body
+        (so in scope for everything after it). None when no such pair."""
+        ctx = box_bodies(code_a, code_b, tag)
+        if ctx is None:
+            return None
+        host_body, donor_body, context = ctx
+        ka = self._value_kinds(host_body, True)
+        kb = self._value_kinds(donor_body, False)
+        d_ids = code_identifiers(donor_body)
+        pairs = [(a, b) for a in ka for b in kb
+                 if a != b and ka[a] == kb[b] and a not in d_ids and a not in _KT_KEYWORDS]
+        random.shuffle(pairs)
+        for a, b in pairs[:6]:
+            renamed = self._dataflow_replace(donor_body, b, a)
+            if renamed != donor_body:
+                fused = host_body + "\n" + self._tag_renamed_lines(donor_body, renamed)
+                return rebuild_box(context, fused, self._tag("dataflow"))
+        return None
 
     # -- combination ---------------------------------------------------------
 
@@ -500,6 +536,16 @@ class KotlinFusionStrategy(GenericDataflowStrategy):
         if self.mutation and self.mut:
             code_a = self.mut.mutate(code_a)
             code_b = self.mut.mutate(code_b)
+        # With no top-level property in the host, its names reach the
+        # donor only inside one `box()` scope.
+        if not self._visible_dataflow_names(code_a):
+            local = self._local_dataflow(code_a, code_b, self._tag_of(parent_b, "d"))
+            if local is not None:
+                return Seed(content=local, metadata={
+                    "parents": [parent_a.id, parent_b.id],
+                    "type": "kotlin", "extension": ".kt", "mode": f'df_local_{direction}',
+                    "description": f"Fused {parent_a.id} + {parent_b.id}",
+                })
         before = (code_a, code_b)
         code_a, code_b = self.interleave_code_blocks(
             code_a, code_b,
@@ -559,6 +605,75 @@ def drop_final_return(body: str) -> str:
     return "\n".join(lines)
 
 
+@functools.lru_cache(maxsize=4096)
+def _box_local_kinds(code: str) -> Tuple[frozenset, frozenset]:
+    """Types of a file's `box()` locals: (those declared at the body's top
+    level, all of them), as KotlinFusionStrategy._value_kinds infers them."""
+    bf = box_fun(split_kt_file(code).body)
+    if bf is None:
+        return frozenset(), frozenset()
+    body = _box_body(split_kt_file(code).body, bf)
+    top = KotlinFusionStrategy._value_kinds(body, True)
+    every = KotlinFusionStrategy._value_kinds(body, False)
+    return frozenset(top.values()), frozenset(every.values())
+
+
+def _box_body(body: str, bf) -> str:
+    start, ob, close, block = bf
+    if block:
+        return body[ob + 1:close]
+    return "\n    return " + body[ob + 1:close].strip() + "\n"
+
+
+def box_bodies(host_code: str, donor_code: str, tag: str):
+    """The host's and the donor's `box()` bodies, ready to share one
+    scope: final returns dropped, locals both declare renamed on the
+    donor side, host locals the donor reads renamed on the host side.
+    Returns (host_body, donor_body, context) — context for rebuild_box —
+    or None when either side has no `box()`."""
+    p = prepare_pair(host_code, donor_code, tag)
+    hb = box_fun(p.host.body)
+    if hb is None:
+        return None
+    # The donor's box was renamed by prepare_pair (`box_d...`); find it
+    # by its new name.
+    donor_box = next((d for d in top_decls(p.donor.body) if d.kind == "fun"
+                      and d.name.startswith("box_" + tag)), None)
+    if donor_box is None:
+        return None
+    dbody_text = p.donor.body.replace("fun " + donor_box.name + "(", "fun box(", 1)
+    db = box_fun(dbody_text)
+    if db is None:
+        return None
+    host_body = drop_final_return(_box_body(p.host.body, hb))
+    donor_body = drop_final_return(_box_body(dbody_text, db))
+    host_ids = code_identifiers(host_body)
+    for n in sorted(_locals(donor_body) & host_ids):
+        donor_body = rename_kt_ident(donor_body, n, _unique_suffixed(host_body + donor_body, n, tag))
+    donor_ids = code_identifiers(donor_body)
+    for n in sorted(_locals(host_body) & donor_ids):
+        host_body = rename_kt_ident(host_body, n, _unique_suffixed(host_body + donor_body, n, "h" + tag))
+    # The donor's box goes away; its declaration is cut from the donor.
+    dstart, _, dclose, dblock = db
+    rest = dbody_text[:dstart] + dbody_text[dclose + (1 if dblock else 0):]
+    return host_body.strip("\n"), donor_body.strip("\n"), (p, hb, rest)
+
+
+def rebuild_box(context, fused_body: str, tag_comment: str) -> str:
+    """The file with the host's `box()` body replaced by `fused_body`
+    (closed by `return "OK"`) and the donor's `box()` removed."""
+    p, hb, rest = context
+    start, ob, close, block = hb
+    body = p.host.body
+    head = body[:ob] if block else body[:ob].rstrip().rstrip("=").rstrip()
+    if not block:
+        head = re.sub(r'fun\s+box\s*\(\s*\)\s*$', 'fun box(): String', head.rstrip())
+    tail = body[close + 1:] if block else body[close:]
+    new_host = (head + " {  " + tag_comment + "\n" + fused_body
+                + "\n    return \"OK\"\n}" + tail)
+    return assemble(p, host_body=new_host, donor_body=rest)
+
+
 class KotlinStateFusionStrategy(StateFusion, KotlinFusionStrategy):
     """
     State fusion for Kotlin: the host's and the donor's `box()` bodies are
@@ -574,41 +689,15 @@ class KotlinStateFusionStrategy(StateFusion, KotlinFusionStrategy):
         return bool(box_fun(split_kt_file(host.content or "").body)
                     and box_fun(split_kt_file(donor.content or "").body))
 
-    @staticmethod
-    def _box_body(body: str, bf) -> str:
-        start, ob, close, block = bf
-        if block:
-            return body[ob + 1:close]
-        return "\n    return " + body[ob + 1:close].strip() + "\n"
+    def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
+        return bool(box_fun(split_kt_file(parent_a.content or "").body))
 
     def _state_prepare(self, host: Seed, donor: Seed):
-        tag = self._tag_of(donor, "d")
-        p = prepare_pair(host.content or "", donor.content or "", tag)
-        hb = box_fun(p.host.body)
-        if hb is None:
+        ctx = box_bodies(host.content or "", donor.content or "", self._tag_of(donor, "d"))
+        if ctx is None:
             return host.content, "", None
-        # The donor's box was renamed by prepare_pair (`box_d...`); find it
-        # by its new name.
-        donor_box = next((d for d in top_decls(p.donor.body) if d.kind == "fun"
-                          and d.name.startswith("box_" + tag)), None)
-        if donor_box is None:
-            return host.content, "", None
-        dbody_text = p.donor.body.replace("fun " + donor_box.name + "(", "fun box(", 1)
-        db = box_fun(dbody_text)
-        if db is None:
-            return host.content, "", None
-        host_body = drop_final_return(self._box_body(p.host.body, hb))
-        donor_body = drop_final_return(self._box_body(dbody_text, db))
-        host_ids, donor_ids = code_identifiers(host_body), code_identifiers(donor_body)
-        for n in sorted(_locals(donor_body) & host_ids):
-            donor_body = rename_kt_ident(donor_body, n, _unique_suffixed(host_body + donor_body, n, tag))
-        donor_ids = code_identifiers(donor_body)
-        for n in sorted(_locals(host_body) & donor_ids):
-            host_body = rename_kt_ident(host_body, n, _unique_suffixed(host_body + donor_body, n, "h" + tag))
-        # The donor's box goes away; its declaration is cut from the donor.
-        dstart, _, dclose, dblock = db
-        rest = dbody_text[:dstart] + dbody_text[dclose + (1 if dblock else 0):]
-        return host_body.strip("\n"), donor_body.strip("\n"), (p, hb, rest)
+        host_body, donor_body, context = ctx
+        return host_body, donor_body, context
 
     def _state_graft_donor(self, donor_body: str, donor_point) -> str:
         from core.fusion.state_analysis import truncate_to_balanced
@@ -619,16 +708,7 @@ class KotlinStateFusionStrategy(StateFusion, KotlinFusionStrategy):
     def _state_assemble(self, context, fused_body, host, donor, direction, host_point):
         if context is None:
             return host.content
-        p, hb, rest = context
-        start, ob, close, block = hb
-        body = p.host.body
-        head = body[:ob] if block else body[:ob].rstrip().rstrip("=").rstrip()
-        if not block:
-            head = re.sub(r'fun\s+box\s*\(\s*\)\s*$', 'fun box(): String', head.rstrip())
-        tail = body[close + 1:] if block else body[close:]
-        new_host = (head + " {  " + self._tag("state") + "\n" + fused_body
-                    + "\n    return \"OK\"\n}" + tail)
-        return assemble(p, host_body=new_host, donor_body=rest)
+        return rebuild_box(context, fused_body, self._tag("state"))
 
     def _state_seed_metadata(self, host: Seed, donor: Seed) -> dict:
         return {"type": "kotlin", "extension": ".kt"}

@@ -133,6 +133,36 @@ def test_dataflow_child_keeps_both_boxes_under_the_host_package():
     assert re.search(r'^fun box\(\)', text, re.M) and re.search(r'^fun box_b\w+\(\)', text, re.M)
 
 
+LOCAL_HOST = """fun box(): String {
+    val n = 40
+    val label = "x"
+    if (label != "x") return "fail"
+    return "OK"
+}
+"""
+
+LOCAL_DONOR = """fun box(): String {
+    val k = 2
+    val m = k + k * k
+    return if (m == 6) "OK" else "fail: $m"
+}
+"""
+
+
+def test_dataflow_without_top_level_values_reroutes_box_locals():
+    # No top-level property on either side: the donor's box body runs
+    # after the host's, and its reads of `k` become the host's `n`.
+    for s in range(20):
+        random.seed(s)
+        c = KotlinFusionStrategy(lightweight=True).fuse(_seed(LOCAL_HOST, "host01"), _seed(LOCAL_DONOR, "donor1"))
+        assert c.metadata["mode"] == "df_local_ab"
+        text = c.content
+        assert len(re.findall(r'^fun box\w*\(', text, re.M)) == 1
+        assert "val k = 2" in text and re.search(r'val m = .*\bn\b', text)
+        assert text.index("val n = 40") < text.index("val m =")
+        assert "return \"OK\"\n}" in text and 'if (label != "x") return "fail"' in text
+
+
 def test_state_child_interleaves_into_the_host_box_only():
     random.seed(1)
     c = KotlinStateFusionStrategy(lightweight=True).fuse(_seed(HOST, "host01"), _seed(DONOR, "donor1"))
