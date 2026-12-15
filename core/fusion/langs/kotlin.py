@@ -367,8 +367,6 @@ class KotlinFusionStrategy(GenericDataflowStrategy):
     """
     LANGUAGE = "kotlin"
     _DATAFLOW_KEYWORDS = _KT_KEYWORDS
-    _TYPED_RENAME_SHARE = 0.9
-
     def __init__(self, project_root="projects/kotlin", lightweight: bool = False):
         super().__init__(mutator=BaseMutator(), lightweight=lightweight)
         self.project_root = project_root
@@ -467,36 +465,48 @@ class KotlinFusionStrategy(GenericDataflowStrategy):
                 out[name] = "Boolean"
         return out
 
-    def rename_across(self, code_a: str, code_b: str, names_a=None, names_b=None):
+    def _typed_edges(self, code_a: str, code_b: str) -> List[Tuple[str, str]]:
+        """(host name, donor name) pairs for the rename: a top-level
+        property of A, visible to B's code once both share a file, and a
+        value B declares with the same declared or literal type."""
+        visible = self._visible_dataflow_names(code_a)
+        if not visible:
+            return []
+        ka = {n: t for n, t in self._value_kinds(code_a, True).items() if n in visible}
+        if not ka:
+            return []
+        kb = self._value_kinds(code_b, False)
         b_ids = code_identifiers(code_b)
-        if random.random() < self._TYPED_RENAME_SHARE:
-            visible = self._visible_dataflow_names(code_a)
-            ka = {n: t for n, t in self._value_kinds(code_a, True).items() if n in visible}
-            kb = self._value_kinds(code_b, False)
-            pairs = [(a, b) for a in ka for b in kb if a != b and ka[a] == kb[b] and a not in b_ids]
-            random.shuffle(pairs)
-            for a, b in pairs[:6]:
-                renamed = self._dataflow_replace(code_b, b, a)
-                if renamed != code_b:
-                    return code_a, self._tag_renamed_lines(code_b, renamed)
-        if names_a:
-            names_a = [n for n in names_a if n not in b_ids]
-        return super().rename_across(code_a, code_b, names_a, names_b)
+        return [(a, b) for a in ka for b in kb if a != b and ka[a] == kb[b] and a not in b_ids]
+
+    def rename_across(self, code_a: str, code_b: str, names_a=None, names_b=None):
+        """Typed renames only. The shared untyped fallback (any B name to
+        any A name) almost never type-checks in Kotlin: 90% of the
+        children it made were rejected, mostly as type mismatches."""
+        pairs = self._typed_edges(code_a, code_b)
+        random.shuffle(pairs)
+        for a, b in pairs[:6]:
+            renamed = self._dataflow_replace(code_b, b, a)
+            if renamed != code_b:
+                return code_a, self._tag_renamed_lines(code_b, renamed)
+        return code_a, code_b
+
+    def _has_edge(self, code_a: str, code_b: str) -> bool:
+        """A typed edge from host A to donor B: through A's top-level
+        properties, or between the two `box()` scopes."""
+        if self._typed_edges(code_a, code_b):
+            return True
+        return bool(_box_local_kinds(code_a)[0] & _box_local_kinds(code_b)[1])
 
     def is_viable_pair(self, parent_a: Seed, parent_b: Seed) -> bool:
-        """A host `box()`, and an edge to draw: a top-level property on
-        either side (fuse() swaps roles toward it), or a `box()` local of
-        either side typed like one the other's `box()` declares. Most box
+        """Both sides have a `box()` and a typed edge runs one way or the
+        other (fuse() swaps roles toward it). Most box
         tests have neither; without this gate dataflow was picked for
         them and produced the host unchanged (56% of a campaign's
         iterations)."""
         a, b = parent_a.content or "", parent_b.content or ""
-        if not box_fun(split_kt_file(a).body):
-            return False
-        if self._visible_dataflow_names(a) or self._visible_dataflow_names(b):
-            return True
-        (ta, la), (tb, lb) = _box_local_kinds(a), _box_local_kinds(b)
-        return bool(ta & lb or tb & la)
+        return bool(box_fun(split_kt_file(a).body) and box_fun(split_kt_file(b).body)
+                    and (self._has_edge(a, b) or self._has_edge(b, a)))
 
     def _local_dataflow(self, code_a: str, code_b: str, tag: str) -> Optional[str]:
         """The edge through `box()` locals, for the common box test with no
@@ -529,16 +539,16 @@ class KotlinFusionStrategy(GenericDataflowStrategy):
 
     def fuse(self, parent_a: Seed, parent_b: Seed) -> Seed:
         direction = "ab"
-        if (not self._visible_dataflow_names(parent_a.content or "")
-                and self._visible_dataflow_names(parent_b.content or "")):
+        a, b = parent_a.content or "", parent_b.content or ""
+        if not self._has_edge(a, b) and self._has_edge(b, a):
             parent_a, parent_b, direction = parent_b, parent_a, "ba"
         code_a, code_b = parent_a.content or "", parent_b.content or ""
         if self.mutation and self.mut:
             code_a = self.mut.mutate(code_a)
             code_b = self.mut.mutate(code_b)
-        # With no top-level property in the host, its names reach the
-        # donor only inside one `box()` scope.
-        if not self._visible_dataflow_names(code_a):
+        # With no typed edge through the host's top-level properties, its
+        # names reach the donor only inside one `box()` scope.
+        if not self._typed_edges(code_a, code_b):
             local = self._local_dataflow(code_a, code_b, self._tag_of(parent_b, "d"))
             if local is not None:
                 return Seed(content=local, metadata={
