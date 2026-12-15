@@ -1,5 +1,5 @@
 """
-Tests for the WebAssembly text family: core/wat_text.py (the module model
+Tests for the WebAssembly text family: core/syntax/wat.py (the module model
 the three WAT strategies fuse on), the wabt / WasmEdge / WAMR drivers'
 oracle, and the registry wiring that makes `--project wabt|wasmedge|wamr`
 reach all of it.
@@ -23,7 +23,7 @@ import yaml
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
-from core import wat_text as wat  # noqa: E402
+from core.syntax import wat as wat  # noqa: E402
 from core.fusion import (Seed, STRATEGY_REGISTRY, WATDeclarationFusionStrategy,  # noqa: E402
                          WATFusionStrategy, WATStateFusionStrategy, get_strategies)
 

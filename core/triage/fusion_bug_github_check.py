@@ -1,12 +1,12 @@
 """
 (i) Find fusion-specific bugs in output/bugs/<project>/ — crashes that do
-    NOT reproduce from either parent alone (reuses core.reproduce_check).
+    NOT reproduce from either parent alone (reuses core.triage.reproduce_check).
 (ii) For each one, build GitHub issue search terms from its crash signature
     — Stack dump frames, Assertion condition text, ASAN/UBSAN/LLVM ERROR
-    detail, ... (reuses core.github_dedupe.build_search_terms, so any
+    detail, ... (reuses core.triage.github_dedupe.build_search_terms, so any
     signature kind it knows how to query is covered here too) — and query
     the upstream tracker, trying terms most-specific-first exactly like
-    core.github_dedupe.run() does. Reports how many matching issues are
+    core.triage.github_dedupe.run() does. Reports how many matching issues are
     open vs closed (an OPEN match usually means the bug is already tracked
     upstream — check it before filing a new report) plus a clickable
     github.com/<repo>/issues?q=... URL for manual review.
@@ -15,15 +15,15 @@ Must run inside the fuzz-clang container (needs the real clang toolchain
 for phase (i)) with network access to api.github.com for phase (ii).
 
 Usage:
-    python3 -m core.fusion_bug_github_check --project clang --repo llvm/llvm-project
+    python3 -m core.triage.fusion_bug_github_check --project clang --repo llvm/llvm-project
 """
 import argparse
 import os
 import time
 import urllib.parse
 
-from core.github_dedupe import build_search_terms, search_issues
-from core.reproduce_check import _load_driver, check_bug_dir
+from core.triage.github_dedupe import build_search_terms, search_issues
+from core.triage.reproduce_check import _load_driver, check_bug_dir
 
 
 def find_fusion_specific_bugs(bugs_dir, driver, timeout=10):
@@ -60,7 +60,7 @@ def _web_url(query, repo):
 def query_github_best(terms, repo, token=None, max_results=5, sleep_between=6.5):
     """Try each candidate query (most-specific first, as ordered by
     build_search_terms), stopping at the first that lands in a reviewable
-    band (1-50 hits) — mirrors core.github_dedupe.run()'s selection logic."""
+    band (1-50 hits) — mirrors core.triage.github_dedupe.run()'s selection logic."""
     best = None  # (total, items, query)
     for query in terms:
         total, items = search_issues(query, repo, max_results=max_results, token=token)

@@ -1,7 +1,7 @@
 """
-core/hlo_text.py — a small, faithful-enough model of XLA's HLO text format.
+core/syntax/hlo.py — a small, faithful-enough model of XLA's HLO text format.
 
-Shared by the XLA fusion strategies in core/fusion.py and the seed analysis
+Shared by the XLA fusion strategies in core/fusion/langs/xla.py and the seed analysis
 in projects/xla/analyzer.py, so both read a module the same way.
 
 What the format looks like (xla/hlo/parser/hlo_parser.cc is the authority):

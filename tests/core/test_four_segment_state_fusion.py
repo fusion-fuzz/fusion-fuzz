@@ -27,7 +27,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from core.fusion import Seed, get_strategies  # noqa: E402
-from core.state_analysis import (  # noqa: E402
+from core.fusion.state_analysis import (  # noqa: E402
     StatePoint,
     interleave_segments,
     segment_boundaries,

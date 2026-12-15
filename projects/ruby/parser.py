@@ -4,7 +4,7 @@ projects/ruby/parser.py — turn .rb files into seeds.
 Variables are the names a script assigns (locals, instance/global
 variables, constants); dataflow groups are line co-occurrence, the same
 approximation the C-family parser uses. Ruby has no cheap AST from
-Python, and the fusion strategies in core/fusion.py rescan the seed text
+Python, and the fusion strategies in core/fusion/langs/ruby.py rescan the seed text
 themselves, so this only has to be good enough for --pre-analysis's
 co-occurrence groups.
 """

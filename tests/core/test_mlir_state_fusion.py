@@ -3,7 +3,7 @@ Regression tests for MLIRStateFusionStrategy.
 
 The strategy used to be a no-op in its intended mode: MLIR's live-variable
 count is monotonic (SSA values never leave a region), so the state points
-core/state_analysis.py returns sit at the end of a block, and cutting the
+core/fusion/state_analysis.py returns sit at the end of a block, and cutting the
 donor continuation before its terminator then left nothing to graft — with
 --pre-analysis on, every child came out as the host verbatim.
 
@@ -27,7 +27,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from core.fusion import Seed, get_strategies  # noqa: E402
-from core.state_analysis import find_most_complex_state  # noqa: E402
+from core.fusion.state_analysis import find_most_complex_state  # noqa: E402
 
 ARITH = """module {
   func.func @ar_I(%a: i32, %b: i32) -> i32 {

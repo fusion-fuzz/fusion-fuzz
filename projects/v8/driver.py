@@ -525,7 +525,7 @@ class V8Driver(BaseDriver):
 
         # Unconditional. %-syntax is a *parse* error without this, and
         # every fused program carries the optimisation epilogue that
-        # core/fusion.assemble_js_file appends, which calls
+        # core/fusion/langs/javascript.assemble_js_file appends, which calls
         # %PrepareFunctionForOptimization and %OptimizeFunctionOnNextCall.
         # Omitting the flag would not merely skip the epilogue — the whole
         # script would fail to parse.

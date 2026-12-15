@@ -1,5 +1,5 @@
 """
-core/state_analysis.py — State-Point Profiling & Safe Splice
+core/fusion/state_analysis.py — State-Point Profiling & Safe Splice
 
 Implements the "state" half of state fusion: a *state* is the point in a
 seed's execution immediately following a given statement. Rather than
@@ -28,7 +28,7 @@ Two things make a point usable:
    almost no preceding state to interact with, one at the very bottom
    leaves nothing to continue into. Haskell instead just
    picks a uniformly random line (HaskellStateFusionStrategy in
-   core/fusion.py) unconditionally — its layout-based scoping doesn't fit
+   core/fusion/langs/haskell.py) unconditionally — its layout-based scoping doesn't fit
    this model, and simplicity won out over trying to make it fit.
 2. It must be *safe* to splice at — inserting statements there can't
    break the enclosing syntactic/structural integrity (an unterminated
@@ -309,7 +309,7 @@ _LEXICON = {
     "swift":   {"line": ["//"], "block": [("/*", "*/")], "quotes": ['"']},
     "haskell": {"line": ["--"], "block": [("{-", "-}")], "quotes": ['"']},
     # Lean's block comments nest; the outermost pair wins here (the
-    # segment rule itself uses core/lean_text.py's nesting-aware scan).
+    # segment rule itself uses core/syntax/lean.py's nesting-aware scan).
     "lean":    {"line": ["--"], "block": [("/-", "-/")], "quotes": ['"']},
     # Fortran uses doubled-quote escaping ('' / "") rather than backslash
     # escaping; the generic backslash-aware scanner below is a reasonable
@@ -1041,7 +1041,7 @@ def _compute_segment_boundaries(content: str, language: str) -> List[int]:
         # is a fact about the command grammar (doc comments, attributes and
         # `... in` prefixes bind to the next command; `mutual` blocks do
         # not split), not about delimiter depth.
-        from . import lean_text
+        from core.syntax import lean as lean_text
         return lean_text.segment_boundaries(content)
     mask = _lexical_mask(content, language)
     offsets, off = [], 0

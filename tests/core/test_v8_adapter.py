@@ -23,7 +23,8 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
-from core.fusion import Seed, get_strategies, js_toplevel_names, split_js_file  # noqa: E402
+from core.fusion import Seed, get_strategies  # noqa: E402
+from core.fusion.langs.javascript import js_toplevel_names, split_js_file  # noqa: E402
 
 
 def _load(name, relpath):

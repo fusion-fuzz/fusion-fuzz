@@ -29,7 +29,7 @@ sys.path.insert(0, ROOT)
 
 import yaml  # noqa: E402
 
-from core import wat_text as W  # noqa: E402
+from core.syntax import wat as W  # noqa: E402
 from core.driver import get_driver  # noqa: E402
 
 

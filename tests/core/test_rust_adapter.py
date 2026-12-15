@@ -278,7 +278,7 @@ def test_decollision_renames_every_occurrence():
     scope". On the rust-lang/rust corpus that was 162 such errors per 120
     fused files, with the original collisions still half-unfixed.
     """
-    from core.fusion import rename_all_word_occurrences
+    from core.fusion.base import rename_all_word_occurrences
     src = "struct Foo;\nfn f(x: Foo) -> Foo { Foo }\nstruct Foobar;\n"
     out = rename_all_word_occurrences(src, "Foo", "Foo_b1")
     assert out.count("Foo_b1") == 4

@@ -256,7 +256,7 @@ def reduce_command(bug_dir: str, override_sig: str | None = None) -> None:
     """Minimize the crash reproducer in *bug_dir* using delta debugging."""
     from core.config_loader import load_project_config
     from core.driver import get_driver
-    from core.minimizer import DeltaDebugger
+    from core.triage.minimizer import DeltaDebugger
 
     bug_dir = os.path.normpath(bug_dir)
     if not os.path.isdir(bug_dir):

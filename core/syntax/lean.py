@@ -1,7 +1,7 @@
 """
-core/lean_text.py — reading and writing Lean 4 source, for the Lean
+core/syntax/lean.py — reading and writing Lean 4 source, for the Lean
 adapter's parser (projects/lean/parser.py), its three fusion strategies
-(core/fusion.py) and state analysis (core/state_analysis.py), so all of
+(core/fusion/langs/lean.py) and state analysis (core/fusion/state_analysis.py), so all of
 them cut a file the same way.
 
 A Lean file is a header (`module`, `prelude`, `import ...`) followed by a

@@ -1,5 +1,5 @@
 """
-Tests for the Lean 4 adapter: core/lean_text.py (how a file is cut), the
+Tests for the Lean 4 adapter: core/syntax/lean.py (how a file is cut), the
 three fusion strategies, and the crash oracle (projects/lean/analyzer.py).
 
 The oracle strings are the ones the from-source toolchain prints:
@@ -18,9 +18,9 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
-from core import lean_text as L  # noqa: E402
+from core.syntax import lean as L  # noqa: E402
 from core.fusion import Seed, get_strategies  # noqa: E402
-from core.state_analysis import segment_boundaries  # noqa: E402
+from core.fusion.state_analysis import segment_boundaries  # noqa: E402
 
 
 def _load(name, relpath):

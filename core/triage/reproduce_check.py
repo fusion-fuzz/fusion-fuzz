@@ -10,7 +10,7 @@ Must run where the actual compiler toolchain is available (inside the
 fuzz-clang container).
 
 Usage:
-    python3 -m core.reproduce_check --project clang
+    python3 -m core.triage.reproduce_check --project clang
 """
 import argparse
 import importlib.util

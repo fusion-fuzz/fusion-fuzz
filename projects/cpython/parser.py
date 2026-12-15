@@ -111,7 +111,7 @@ class CPythonParser(BaseParser):
         variables, dataflows = PythonFastDataflow().analyze(content)
         facts = analyze_seed(content, filename)
         return {
-            # core/dryrun.py's _COLLECTORS and core/state_analysis.py's
+            # core/dryrun.py's _COLLECTORS and core/fusion/state_analysis.py's
             # alias table both accept "python" and map it to the CPython
             # collector / live-variable config.
             "type":       "python",

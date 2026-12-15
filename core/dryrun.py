@@ -11,7 +11,7 @@ gated by its own CLI flag (main.py):
                   (source-level regex analysis) and *dynamic*
                   (stdout/stderr) metadata for the fusion strategies —
                   dataflow graphs, declared/observed types, and
-                  core/state_analysis.py's live-variable states of
+                  core/fusion/state_analysis.py's live-variable states of
                   interest. Does not filter the corpus.
 
 Pass both and they share the same single execution per seed rather than
@@ -92,7 +92,7 @@ Clang (C / C++ / Obj-C):
   has_declaration  bool            whether the seed has a struct/class/enum
                                    ClangDeclarationFusionStrategy could
                                    donate — see is_viable_pair in
-                                   core/fusion.py
+                                   core/fusion/langs/clang.py
 
 All languages also receive (whenever the seed is executed at all, under
 either flag):
@@ -103,7 +103,7 @@ either flag):
 --pre-analysis additionally sets:
   pre_analysis_done  bool          marker so a later --pre-analysis run
                                     can skip re-collecting this seed
-  most_complex_states list[dict]   core/state_analysis.py's StatePoint
+  most_complex_states list[dict]   core/fusion/state_analysis.py's StatePoint
                                     cache (each entry carries live_count,
                                     the sampling weight), consumed by
                                     *StateFusionStrategy
@@ -141,7 +141,7 @@ _RUST_CLONE_TYPES: frozenset = frozenset({
 # ---------------------------------------------------------------------------
 
 # Metadata keys --pre-analysis leaves on *every* seed whose language
-# core/state_analysis.py knows about. Listed here so a seed analysed by an
+# core/fusion/state_analysis.py knows about. Listed here so a seed analysed by an
 # older build — one that predates a key, or wrote it under a name since
 # retired — is re-analysed instead of being skipped forever on the strength
 # of its pre_analysis_done flag alone.
@@ -157,7 +157,7 @@ PRE_ANALYSIS_KEYS = ("most_complex_states", "segment_boundaries")
 #   2  cap removed (every line is a candidate anchor), _is_safe gate dropped
 #   3  cap reinstated at 100/seed — uncapped pushed corpus.db to 488 MB on
 #      the long tail (one seed cached 9230 points) for no measured gain
-# Bumped twice while fixing core/state_analysis._compute_segment_boundaries,
+# Bumped twice while fixing core/fusion/state_analysis._compute_segment_boundaries,
 # which now rejects two kinds of cut it used to offer:
 #   4: immediately before a continuation clause (elif/else/except/finally/
 #      catch), which severs the clause from the header that owns it.
@@ -176,7 +176,7 @@ PRE_ANALYSIS_VERSION = 6
 
 # Keys written by builds whose semantics no longer match what the code
 # reads. states_of_interest held only the maximum-live-variable points
-# (core/state_analysis.py now returns every safe point, each carrying the
+# (core/fusion/state_analysis.py now returns every safe point, each carrying the
 # live_count it is sampled by), so reading it back would silently restore
 # the maximum-only selection it was built with. Dropped on rewrite.
 OBSOLETE_METADATA_KEYS = ("states_of_interest",)
@@ -254,7 +254,7 @@ class BaseMetadataCollector:
         # language) via state_analysis.LANGUAGE_ALIASES; a no-op for
         # languages without patterns defined yet.
         try:
-            from .state_analysis import (find_state_points, segment_boundaries,
+            from .fusion.state_analysis import (find_state_points, segment_boundaries,
                                          LANGUAGE_ALIASES)
             seed_type = (seed.metadata or {}).get("type") or self.language
             lang = (LANGUAGE_ALIASES.get(str(seed_type).lower())
@@ -661,7 +661,7 @@ class HLOMetadataCollector(BaseMetadataCollector):
     language = "hlo"
 
     def static_collect(self, content: str, filename: str = "") -> dict:
-        from .hlo_text import parse_module
+        from .syntax.hlo import parse_module
         meta: dict = {"line_count": len(content.splitlines())}
         try:
             mod = parse_module(content)
@@ -685,7 +685,7 @@ class WATMetadataCollector(BaseMetadataCollector):
     language = "wat"
 
     def static_collect(self, content: str, filename: str = "") -> dict:
-        from .wat_text import parse_module
+        from .syntax.wat import parse_module
         meta: dict = {"line_count": len(content.splitlines())}
         try:
             mod = parse_module(content)
@@ -735,7 +735,7 @@ class WGSLMetadataCollector(BaseMetadataCollector):
 class ClangMetadataCollector(BaseMetadataCollector):
     """
     has_declaration caches whether the seed contains a struct/class/enum
-    that core/fusion.py's ClangDeclarationFusionStrategy could donate (base
+    that core/fusion/langs/clang.py's ClangDeclarationFusionStrategy could donate (base
     class, template default, or item-nest source). Declaration fusion only
     produces a real (non-no-op) child when BOTH parents have one —
     ClangDeclarationFusionStrategy.is_viable_pair reads this flag so
@@ -920,7 +920,7 @@ def _metadata_is_fresh(seed, fallback_language: Optional[str] = None) -> bool:
 
     required = set()
     seed_type = str(meta.get("type") or "").lower()
-    from .state_analysis import LANGUAGE_ALIASES
+    from .fusion.state_analysis import LANGUAGE_ALIASES
     if (LANGUAGE_ALIASES.get(seed_type)
             or LANGUAGE_ALIASES.get(str(fallback_language or "").lower())):
         # collect() writes these for any language state_analysis knows

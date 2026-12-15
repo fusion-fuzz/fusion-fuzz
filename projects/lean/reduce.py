@@ -7,7 +7,7 @@ the same way.
 PATTERN is a regex searched in lean's combined output (e.g. the oracle
 line: "PANIC at Option.get", "\\(kernel\\) declaration type mismatch").
 The reduction is grammar-aware rather than line-based: it first deletes
-whole commands (core/lean_text.py's split, delta-debugging style with
+whole commands (core/syntax/lean.py's split, delta-debugging style with
 halving chunks), then header imports, then single lines, so the result
 stays a sequence of well-formed commands for as long as possible — a
 line- or token-level pass alone turns a well-formed program into an
@@ -26,7 +26,7 @@ import sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _ROOT)
 
-from core import lean_text as LT  # noqa: E402
+from core.syntax import lean as LT  # noqa: E402
 
 _LEAN = os.environ.get("FFL_LEAN_BIN") or os.path.join(
     _ROOT, "projects", "lean", "lean4", "build", "relwithassert", "stage1", "bin", "lean")

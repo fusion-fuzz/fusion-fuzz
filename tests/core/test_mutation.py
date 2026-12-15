@@ -1,5 +1,5 @@
 """
-core/mutation.py — the mutators every fusion runs on both parents first.
+core/fusion/mutation.py — the mutators every fusion runs on both parents first.
 
 The property that matters most here is not what a mutator changes, it is
 what it must *not*: line numbering. --pre-analysis caches per-seed state
@@ -26,7 +26,7 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-from core.mutation import (  # noqa: E402
+from core.fusion.mutation import (  # noqa: E402
     BaseMutator,
     CPythonMutator,
     HaskellMutator,

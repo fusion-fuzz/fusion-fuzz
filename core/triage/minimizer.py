@@ -2,7 +2,7 @@ import re
 import logging
 import uuid
 import math
-from .fusion import Seed
+from core.fusion import Seed
 
 logger = logging.getLogger("FFL.Minimizer")
 

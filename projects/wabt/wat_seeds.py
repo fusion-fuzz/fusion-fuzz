@@ -46,7 +46,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from core import wat_text as W  # noqa: E402
+from core.syntax import wat as W  # noqa: E402
 
 #: A spec module followed by thousands of assertions (f32.wast) would make
 #: a seed far larger than any fusion partner; the first ones are kept.

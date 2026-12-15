@@ -7,7 +7,7 @@ line-co-occurrence heuristic over C identifiers with nothing
 clang-specific in it.
 
 Emitting `variables`/`dataflows` is not optional. ClangFusionStrategy —
-which the GCC entry in core/fusion.py's STRATEGY_REGISTRY reuses — begins
+which the GCC entry in core/fusion/registry.py's STRATEGY_REGISTRY reuses — begins
 its bridge construction with
 
     if not dataflow1 or not dataflow2: return code1, code2

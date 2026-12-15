@@ -28,7 +28,7 @@ from core.fusion import Seed, get_strategies  # noqa: E402
 SEED_TEMPLATES = {
     "swift": "func f%d(a: Int) -> Int {\n    let x = a + %d\n    let y = x * 2\n    return y\n}\n",
     "clang": "int f%d(int a) {\n    int x = a + %d;\n    int y = x * 2;\n    return y;\n}\n",
-    # GCC reuses clang's three strategies (core/fusion.py's registry), but
+    # GCC reuses clang's three strategies (core/fusion/registry.py), but
     # runs them against its own corpus and parser, so it gets its own row.
     "gcc": "int g%d(int a) {\n    int x = a + %d;\n    int y = x * 2;\n    return y;\n}\n",
     "cpython": "def f%d(a):\n    x = a + %d\n    y = x * 2\n    return y\n",

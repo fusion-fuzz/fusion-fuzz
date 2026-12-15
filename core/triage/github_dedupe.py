@@ -9,7 +9,7 @@ match, not a semantic one, so results are candidates for a human to read and
 confirm, not a verdict. Output is a Markdown report, nothing is filed/closed.
 
 Usage:
-    python3 -m core.github_dedupe --project clang --repo llvm/llvm-project
+    python3 -m core.triage.github_dedupe --project clang --repo llvm/llvm-project
 """
 import argparse
 import importlib.util
@@ -22,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core.reproduce_check import extract_frames
+from core.triage.reproduce_check import extract_frames
 
 GITHUB_API = "https://api.github.com"
 

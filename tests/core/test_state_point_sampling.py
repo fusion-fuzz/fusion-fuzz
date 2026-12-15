@@ -25,7 +25,7 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-from core.state_analysis import (  # noqa: E402
+from core.fusion.state_analysis import (  # noqa: E402
     StatePoint,
     _center_weights,
     find_state_points,
@@ -252,7 +252,7 @@ def test_boundary_is_rejected_before_a_continuation_clause():
     On the CPython Lib corpus this was 58 of 66 remaining parse failures:
     the four-segment interleave kept splitting top-level if/elif chains.
     """
-    from core.state_analysis import segment_boundaries
+    from core.fusion.state_analysis import segment_boundaries
     code = ("import sys\n"
             "if sys.byteorder == 'little':\n"
             "    x = 1\n"
@@ -274,7 +274,7 @@ def test_boundary_is_rejected_inside_a_string():
     unindented, so every docstring line satisfied both existing tests.
     Cutting there ends the prefix mid-literal and leaves the suffix's prose
     as bare code."""
-    from core.state_analysis import segment_boundaries
+    from core.fusion.state_analysis import segment_boundaries
     code = ('x = 1\n'
             'def f():\n'
             '    """Docstring.\n'
@@ -292,7 +292,7 @@ def test_brace_languages_also_reject_continuation_and_string_cuts():
     """Both predicates are language-independent: a cut before `} else {`
     splits a C if/else just as surely, and one inside a block comment is
     just as unterminated."""
-    from core.state_analysis import segment_boundaries
+    from core.fusion.state_analysis import segment_boundaries
     code = ('int a = 1;\n'
             'void f(void) {\n'
             '    if (a) {\n'

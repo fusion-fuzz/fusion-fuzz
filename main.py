@@ -128,7 +128,7 @@ if __name__ == "__main__":
                         help="Execute every seed once before fuzzing (probe-instrumented where "
                              "a language needs one) and collect the metadata fusion strategies "
                              "use at runtime: dataflow graphs, declared/observed variable types, "
-                             "and core/state_analysis.py's live-variable most-complex-state points "
+                             "and core/fusion/state_analysis.py's live-variable most-complex-state points "
                              "for state fusion. "
                              "Does not filter the corpus by validity — pair with --dry-run for "
                              "that. Required for --declaration-fusion/--struct-fusion (disabled "
@@ -204,7 +204,7 @@ if __name__ == "__main__":
                              "(disabled otherwise, with a warning).")
     parser.add_argument("--state-fusion", action="store_true", default=False,
                         help="[php/cpython/ruby/clang/flang/lfortran/swift/haskell/mlir/naga] Enable the state-of-"
-                             "interest-driven fusion strategy (core/state_analysis.py): profiles "
+                             "interest-driven fusion strategy (core/fusion/state_analysis.py): profiles "
                              "each seed for the point with the most live, still-in-scope variables, "
                              "then grafts one seed's continuation into the other's state at that "
                              "point instead of only bridging a single value. Combinable with "
@@ -329,7 +329,7 @@ if __name__ == "__main__":
 
     # --reduce: standalone mode, project inferred from path
     if args.reduce:
-        from core.reducer import reduce_command
+        from core.triage.reducer import reduce_command
         reduce_command(args.reduce, override_sig=args.signature)
         sys.exit(0)
     

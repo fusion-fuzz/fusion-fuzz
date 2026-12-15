@@ -49,12 +49,12 @@ UNIMPLEMENTED/INVALID_ARGUMENT statuses above.
 import re
 
 try:
-    from core.hlo_text import parse_module, normalize_shape
+    from core.syntax.hlo import parse_module, normalize_shape
 except ImportError:  # pragma: no cover
     import importlib.util as _ilu, os as _os
     _spec = _ilu.spec_from_file_location(
         "ffl_hlo_text", _os.path.join(_os.path.dirname(_os.path.dirname(
-            _os.path.dirname(_os.path.abspath(__file__)))), "core", "hlo_text.py"))
+            _os.path.dirname(_os.path.abspath(__file__)))), "core", "syntax", "hlo.py"))
     _m = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_m)
     parse_module, normalize_shape = _m.parse_module, _m.normalize_shape
 

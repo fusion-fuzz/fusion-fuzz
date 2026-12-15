@@ -219,12 +219,19 @@ Set `FFL_BUGS_DIR` to write the bundles somewhere else.
 main.py              command-line entry point
 core/                shared engine
   orchestrator.py      fuzzing loop: pair selection, fusion, execution, crash saving
-  fusion.py            the three fusion strategies, per language family
+  fusion/              program fusion
+    base.py              the language-independent dataflow, state and declaration algorithms
+    state_analysis.py    states of interest and safe splice points
+    mutation.py          mutators applied to seeds before fusion
+    registry.py          which strategies each target uses
+    langs/               per-language hooks: names, scopes, statement boundaries
   dryrun.py            pre-analysis and per-seed metadata collection
   driver.py            base driver: running a target and the crash oracle
-  coverage.py, bpcov/  breakpoint block coverage and coverage feedback
-  reducer.py           test-case reduction
-  *_text.py            text models for HLO, Lean and WebAssembly text
+  parser.py            base seed parser and corpus database
+  coverage.py          pair selection over the seed corpus
+  bpcov/               breakpoint block coverage of target binaries
+  syntax/              text models for HLO, Lean and WebAssembly text
+  triage/              test-case reduction and upstream duplicate search
 projects/<target>/   one adapter per target
   driver.py            how to run the target and judge a run
   parser.py            how to read its seeds
@@ -243,10 +250,13 @@ tests/               unit and regression tests
 A new target needs a folder `projects/<name>/` with a `driver.py`, a
 `parser.py`, a `setup.py` and a `config.yaml`. The best starting point is the
 existing adapter closest to the new one: same language family, or same kind
-of tool (compiler vs. runtime). If the language is new to Fusion-Fuzz,
-register its fusion strategies in `STRATEGY_REGISTRY` in `core/fusion.py`. A
-test of the adapter's oracle (crash vs. diagnostic vs. expected runtime
-error) in `tests/` keeps it honest. See `tests/core/test_wat_adapters.py` for
+of tool (compiler vs. runtime). If the language is new to Fusion-Fuzz, add
+`core/fusion/langs/<language>.py`. The fusion algorithms live in
+`core/fusion/base.py`, so the module only implements the language hooks:
+how to find names and scopes, where statements start and end, and how to
+merge preambles. Then register its strategies in `STRATEGY_REGISTRY` in
+`core/fusion/registry.py`. A test of the adapter's oracle (crash vs.
+diagnostic vs. expected runtime error) in `tests/` keeps it honest. See `tests/core/test_wat_adapters.py` for
 an example.
 
 ## Testing

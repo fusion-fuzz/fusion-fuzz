@@ -4,7 +4,7 @@ wasmedge parser: WebAssembly text seeds.
 Collection is shared with the other two WAT adapters (projects/wabt/
 wat_seeds.py): the spec testsuite, split into one seed per module with its
 assertions turned into a `_start`; wabt's own text tests; and binary
-regression inputs, disassembled. Every seed is stored in core/wat_text.py's
+regression inputs, disassembled. Every seed is stored in core/syntax/wat.py's
 canonical form, which is what the fusion strategies read.
 """
 

@@ -3,7 +3,7 @@ projects/lean/parser.py — Lean 4 seed collection for FusionFuzz.
 
 Seeds are .lean files under projects/lean/seeds/ (written by setup.py from
 the lean4 test suite). The metadata records what the driver and the
-fusion strategies look at, read with core/lean_text.py so it agrees with
+fusion strategies look at, read with core/syntax/lean.py so it agrees with
 how the strategies cut a file:
 
   imports / is_module   the header (`module`, `import ...`)
@@ -28,7 +28,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from core.parser import BaseParser
-from core import lean_text
+from core.syntax import lean as lean_text
 
 _META_RE = re.compile(
     r'\brun_meta\b|\brun_cmd\b|\brun_elab\b|^elab\b|^elab_rules\b|\bMetaM\b|\bTermElabM\b|'

@@ -121,7 +121,7 @@ def test_signature_is_stable_across_seeds():
 # Go's file structure
 # ---------------------------------------------------------------------------
 
-from core.fusion import split_go_file, go_toplevel_names, assemble_go_file  # noqa: E402
+from core.fusion.langs.go import split_go_file, go_toplevel_names, assemble_go_file  # noqa: E402
 
 SEED_A = '''// run
 package main
@@ -255,7 +255,7 @@ def test_go_is_registered_with_all_three_techniques():
 def test_live_variable_counting_follows_go_scoping():
     """State fusion ranks splice points by how many variables are live.
     Go scopes to `{}`, so the innermost block must count the most."""
-    from core.state_analysis import find_state_points
+    from core.fusion.state_analysis import find_state_points
     code = ("package main\n\nfunc main() {\n\tx := 1\n\ty := x * 2\n"
             "\tvar z int = y\n\tfor i := 0; i < z; i++ {\n\t\tw := i + y\n"
             "\t\t_ = w\n\t}\n}\n")

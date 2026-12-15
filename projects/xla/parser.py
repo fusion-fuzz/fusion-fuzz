@@ -15,7 +15,7 @@ Two seed sources, both under projects/xla/xla/xla:
 
 Per-seed metadata is the HLO analysis in projects/xla/analyzer.py
 (computations, the entry's parameters and their shapes, opcodes), which the
-fusion strategies in core/fusion.py consume to merge two modules by shape.
+fusion strategies in core/fusion/langs/xla.py consume to merge two modules by shape.
 `variables`/`dataflows` are the entry instructions and their def-use edges
 so the generic dataflow machinery sees a name pool.
 """
