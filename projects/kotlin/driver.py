@@ -224,6 +224,7 @@ class KotlinDriver(BaseDriver):
         self.run_timeout = int(exec_cfg.get("run_timeout", 10))
         self.heap_mb = int(exec_cfg.get("heap_mb", 1024))
         self.diff_prob = float(exec_cfg.get("differential_probability", 0.4))
+        self.max_idle = int(exec_cfg.get("concurrency", 6))
         root = os.path.join(self.ffl_root, "projects", "kotlin")
         self.root = root
         self.home = os.path.abspath(kotlin_home(root))
@@ -269,9 +270,15 @@ class KotlinDriver(BaseDriver):
             self._drop_server(s)
 
     def _release(self, s):
+        """Back to the pool, unless the pool already holds as many idle
+        servers as there are workers: a burst (the pre-run pass handing
+        over to the campaign) would otherwise leave JVMs idle for good,
+        since the most recently released server is reused first."""
         with self._servers_lock:
-            if s in self._servers:
+            if s in self._servers and len(self._idle) < self.max_idle:
                 self._idle.append(s)
+                return
+        self._drop_server(s)
 
     def _drop_server(self, s):
         s.close()
