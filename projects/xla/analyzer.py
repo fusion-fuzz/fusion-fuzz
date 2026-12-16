@@ -23,23 +23,11 @@ oracles:
   status oracle      XLA's compiler reports most failures as an
                      absl::Status. `INVALID_ARGUMENT` (the verifier or the
                      parser rejecting the module) and `UNIMPLEMENTED` (an op
-                     the CPU backend or the evaluator does not support) are
+                     the CPU backend does not support) are
                      the expected outcomes of a fused, usually ill-typed
                      module. `INTERNAL` is the compiler saying *it* went
                      wrong — `TF_RET_CHECK` failures, "unexpected" states —
                      and is filed as a finding.
-
-  differential       run_hlo_module runs the compiled CPU executable and
-                     the HLO evaluator on the same random inputs and
-                     compares. A `first mismatch at array index` with the
-                     CPU result differing from the reference is a
-                     miscompilation candidate. It is filed separately from
-                     crashes and needs human triage (fast-math flags are
-                     drawn by the driver, and a module that does
-                     floating-point reductions can legitimately differ —
-                     the driver disables fast-math when it asks for the
-                     comparison, and integer/pred mismatches are the ones
-                     worth chasing first).
 
 What is *not* a finding: resource exhaustion (a fused module can declare
 a huge shape), our own RSS cap, a timeout, and the deliberate
@@ -95,15 +83,6 @@ _SIGNAL_RE = re.compile(
 _STATUS_RE = re.compile(r"\b(INTERNAL|UNIMPLEMENTED|INVALID_ARGUMENT|NOT_FOUND|"
                         r"FAILED_PRECONDITION|UNKNOWN|OUT_OF_RANGE|RESOURCE_EXHAUSTED|"
                         r"DEADLINE_EXCEEDED|ABORTED|UNAVAILABLE):\s*([^\n]*)")
-_MISMATCH_RE = re.compile(r"first mismatch at array index|"
-                          r"Mismatches in |"
-                          r"Expected literal to be |"
-                          r"mismatch\(es\)|"
-                          r"expected value: .*\n\s*actual value: ")
-_RUNS_FAILED_RE = re.compile(r"(\d+)/(\d+) runs failed")
-# run_hlo_module echoes the module it ran; a random-number op in it makes
-# a CPU-vs-interpreter difference expected, not a finding.
-_RNG_RE = re.compile(r"\b(rng|rng-bit-generator|rng-get-and-update-state)\(")
 _INTERNAL_BUG_RE = re.compile(r"should never|Should never|should not happen|internal error|"
                               r"Internal error|inconsistent|corrupt|Unreachable|unreachable|"
                               r"Failed to compile|codegen|Codegen|emit")
@@ -112,7 +91,6 @@ _VERIFIER_CONTEXT_RE = re.compile(r"during context \[hlo verifier\]|\[hlo verifi
                                   r"HloVerifier|Expected instruction to have shape|"
                                   r"was not found|is not a valid|does not match|"
                                   r"parse error|Error parsing|Expected (?:'|\w+ but)")
-_CLOSE_ENOUGH_RE = re.compile(r"are close enough")
 # Stack frames from the tsl failure signal handler / absl symbolizer:
 #   "    @     0x55d4a1c2b4e3  xla::HloInstruction::..." or "#3 0x... in xla::..."
 _FRAME_RE = re.compile(r"^\s*(?:@\s+0x[0-9a-f]+\s+|#\d+\s+0x[0-9a-f]+\s+in\s+)([^\n]+?)\s*$", re.M)
@@ -176,32 +154,14 @@ def _first_xla_frame(output):
     return None
 
 
-_INT_LIMITS = {"s8": ("127", "-128"), "s16": ("32767", "-32768"),
-               "s32": ("2147483647", "-2147483648"),
-               "s64": ("9223372036854775807", "-9223372036854775808"),
-               "u8": ("255",), "u16": ("65535",), "u32": ("4294967295",),
-               "u64": ("18446744073709551615",)}
-_RESULT_LITERAL_RE = re.compile(r"(?:expected|actual):\s+([su](?:8|16|32|64))\[[^\]]*\]\s*\1\[[^\]]*\]\s*\{(.*?)\n\}", re.S)
-
-
-def _int_overflow_mismatch(out):
-    """True when the compared result is an integer array and either side
-    holds the type's limit values — a float->int conversion overflowed."""
-    for ty, body in _RESULT_LITERAL_RE.findall(out):
-        toks = set(re.findall(r"-?\d+", body))
-        if toks & set(_INT_LIMITS.get(ty, ())):
-            return True
-    return False
-
-
 def classify(output, tool="run_hlo_module", return_code=None):
     """Decide what `output` (stdout+stderr of one run) is.
 
     Returns a dict:
-      kind       one of "crash", "sanitizer", "internal", "mismatch",
+      kind       one of "crash", "sanitizer", "internal",
                  "timeout", "resource", "rejected", "unsupported", "ok"
       signature  a stable name for the finding, None for non-findings
-      is_bug     kind in (crash, sanitizer, internal, mismatch)
+      is_bug     kind in (crash, sanitizer, internal)
       is_valid   the module was accepted (compiled, and ran when asked)
     """
     out = output or ""
@@ -274,23 +234,8 @@ def classify(output, tool="run_hlo_module", return_code=None):
         frame = _first_xla_frame(out)
         return hit("crash", f"{sig} in {frame}" if frame else f"{sig} ({tool})")
 
-    # 4. Differential: the CPU executable and the evaluator disagree. The
-    #    comparison reports through a status too, so it is looked for
-    #    before the status codes are read: "N/M runs failed" alone is not
-    #    enough (a reference run that hit UNIMPLEMENTED also fails).
     statuses = _STATUS_RE.findall(out)
-    if _MISMATCH_RE.search(out) and not _RNG_RE.search(out):
-        if _int_overflow_mismatch(out):
-            # a float->integer result that hit the integer's limits: the
-            # conversion of an out-of-range float is unspecified in HLO
-            # (the CPU backend saturates, the evaluator wraps or zeros),
-            # so the two runners are allowed to differ. Seen with
-            # --use_large_float_range=true on bf16 x bf16 -> s32 dots.
-            return {"kind": "rejected", "signature": None, "is_bug": False, "is_valid": True}
-        mm = re.search(r"first mismatch at array index ([^\n:]*)", out)
-        where = ("index " + mm.group(1).strip()) if mm else "result"
-        return hit("mismatch", f"Mismatch: CPU vs interpreter ({where})", valid=True)
-    # 5. Statuses. INTERNAL is the compiler's own admission; the rest are
+    # 4. Statuses. INTERNAL is the compiler's own admission; the rest are
     #    the expected fate of an ill-formed module. One exception, measured
     #    on the real binary: the pass pipeline wraps the HLO verifier's
     #    rejection of an ill-typed module as `INTERNAL: during context [hlo

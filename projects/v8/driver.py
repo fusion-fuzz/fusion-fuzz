@@ -21,8 +21,8 @@ actually live, and they fall into groups:
                  waiting for it to get hot: --stress-maglev, --max-opt,
                  --minimum-invocations-before-optimization=N, and the
                  negations (--no-turbofan, --no-maglev, --jitless) that
-                 pin it to a lower tier. A miscompile only exists if the
-                 optimising compiler runs.
+                 pin it to a lower tier. An optimiser bug can only fire
+                 if the optimising compiler runs.
 
   Deopt          --deopt-every-n-times=N forces the optimised-to-
                  interpreter transition repeatedly. Deoptimisation is
@@ -148,55 +148,19 @@ _JS_EPILOGUE = """\
     if (typeof v === "function") fns.push(v);
   }
 
-  // Running digest of everything the seeds' functions returned. Compared
-  // between an unoptimised and an optimised run of the same program: if
-  // they disagree, one of the two compiled the code wrongly. Only values
-  // that are the same *by definition* in both runs may go in, so this is
-  // deliberately lossy — see __ffl_val.
-  var d = 0;
-  function __ffl_tok(s) {
-    for (var i = 0; i < s.length; i++) d = (d * 31 + s.charCodeAt(i)) | 0;
-  }
-  function __ffl_val(v) {
-    var t = typeof v;
-    if (t === "number") {
-      if (v !== v) return "n:NaN";                  // NaN !== NaN
-      if (v === 0) return 1 / v === -Infinity ? "n:-0" : "n:0";
-      return "n:" + v;
-    }
-    if (t === "string") {                           // hash, not identity
-      var h = 0;
-      for (var i = 0; i < v.length; i++) h = (h * 31 + v.charCodeAt(i)) | 0;
-      return "s:" + v.length + ":" + h;
-    }
-    if (t === "bigint") return "b:" + v;
-    if (t === "boolean" || t === "undefined") return t + ":" + v;
-    if (v === null) return "null";
-    if (t === "symbol") return "sym";
-    // Never the object's contents or identity: an address differs between
-    // runs for reasons that have nothing to do with compilation.
-    return "o:" + t;
-  }
-
   for (var j = 0; j < fns.length; j++) {
     var f = fns[j];
     try { %PrepareFunctionForOptimization(f); } catch (e) {}
     for (var n = 0; n < 12; n++) {
       for (var m = 0; m < ARGS.length; m++) {
-        try { __ffl_tok(__ffl_val(f(ARGS[m], ARGS[m], ARGS[m]))); }
-        // The *type* of the failure only. A message can carry a line
-        // number or a value formatted differently by an optimised frame,
-        // and that difference is not a miscompile.
-        catch (e) { __ffl_tok("E:" + ((e && e.name) ? e.name : "?")); }
+        try { f(ARGS[m], ARGS[m], ARGS[m]); } catch (e) {}
       }
     }
     try { %OptimizeFunctionOnNextCall(f); } catch (e) {}
     for (var m2 = 0; m2 < ARGS.length; m2++) {
-      try { __ffl_tok(__ffl_val(f(ARGS[m2], ARGS[m2], ARGS[m2]))); }
-      catch (e) { __ffl_tok("E:" + ((e && e.name) ? e.name : "?")); }
+      try { f(ARGS[m2], ARGS[m2], ARGS[m2]); } catch (e) {}
     }
   }
-  console.log("FFLDIGEST " + d + " fns=" + fns.length);
 })();"""
 
 
@@ -243,12 +207,6 @@ def _js_guard(body):
 # because it almost never runs, ~24% with both). Set FFL_V8_HEAT=0 for
 # fusion output alone.
 JS_HEAT = os.environ.get("FFL_V8_HEAT", "1") != "0"
-
-# The epilogue's last line. It is the only part of the output that is
-# tier-independent by construction, and therefore the only part the
-# differential comparison may look at.
-DIGEST_RE = re.compile(r"^FFLDIGEST (-?\d+) fns=(\d+)$", re.M)
-
 
 def apply_harness(source):
     """Wrap a fused program for execution.
@@ -431,75 +389,6 @@ class V8Driver(BaseDriver):
     # turns it into a bare allocation failure.
     DEFAULT_HEAP_MB = 1024
 
-    # ------------------------------------------------------------------
-    # Differential (correctness) testing
-    # ------------------------------------------------------------------
-    # A miscompile does not crash — it computes the wrong answer. That is
-    # V8's most productive bug class and it is completely invisible to a
-    # crash oracle. The only way to see it is to run the same program
-    # twice under configurations that must agree by definition, and
-    # compare.
-    #
-    # The two configurations differ in exactly one thing: whether the
-    # optimising compilers run. Anything else that changed would give a
-    # legitimate difference and a false positive.
-    #
-    # --predictable pins the scheduler and the GC so the two runs are
-    # comparable at all; it measured 0 nondeterministic results out of 34
-    # programs that produce output.
-    DIFF_BASE_FLAGS = ["--predictable", "--jitless"]
-    DIFF_OPT_FLAGS = [
-        ["--predictable", "--max-opt=3", "--minimum-invocations-before-optimization=1"],
-        ["--predictable", "--stress-maglev"],
-        ["--predictable", "--max-opt=3", "--stress-concurrent-inlining"],
-        ["--predictable", "--max-opt=3", "--no-lazy-feedback-allocation"],
-    ]
-    # Fraction of executions spent on differential testing. Each costs two
-    # runs (three on a mismatch, for the confirmation), so this trades
-    # crash-fuzzing throughput directly.
-    DEFAULT_DIFF_RATE = 0.30
-
-    # Programs that cannot take part in a differential comparison because
-    # they would differ between the two configurations *legitimately*.
-    #
-    # The natives here report the compiler's own state — which tier is
-    # running, whether the frame is optimised, whether a tier is even
-    # enabled. That is their entire purpose, and it is exactly what the
-    # two configurations differ in, so each one is a guaranteed mismatch.
-    # The list is taken from V8's runtime function definitions rather than
-    # written from memory; %IsBeingInterpreted was the one this adapter
-    # missed, and it produced the campaign's first differential finding.
-    #
-    # These programs are still fuzzed for crashes — only the correctness
-    # comparison is skipped. Dropping them from the corpus instead would
-    # give up the crash coverage too.
-    _DIFF_INELIGIBLE = re.compile(
-        r"%(?:ActiveTierIs\w+"
-        r"|CurrentFrameIsTurbofan"
-        r"|GetOptimizationStatus"
-        r"|IsBeingInterpreted"
-        r"|IsConcurrentRecompilationSupported"
-        r"|IsTurbofanEnabled|IsMaglevEnabled|IsSparkplugEnabled"
-        r"|IsDictPropertyConstTrackingEnabled"
-        r"|TurbofanStaticAssert"
-        r"|WasmDeoptsExecuted\w*"
-        r"|DebugPrint|GetUndetectable)\s*\("
-        # Nondeterministic between any two runs, tiers aside.
-        r"|\b(?:Math\.random|Date\.now|performance\.now)\s*\("
-        r"|\bnew\s+Date\s*\("
-        # Stack text names frames, and an optimised frame differs.
-        r"|\.stack\b")
-
-    # Lines that legitimately differ between the two configurations, or
-    # between any two runs, and must be dropped before comparing.
-    _DIFF_VOLATILE = re.compile(
-        r"^.*(?:"
-        r"0x[0-9a-f]{4,}"                 # any address
-        r"|\bat [\w$.<>]+ \("            # stack frame lines
-        r"|V8 is running with"            # the natives-syntax banner
-        r"|optimization status"           # %GetOptimizationStatus output
-        r").*$", re.M | re.I)
-
     def __init__(self, config):
         super().__init__(config)
         exec_cfg = config.get("execution", {})
@@ -508,8 +397,6 @@ class V8Driver(BaseDriver):
         self.heap_mb = int(exec_cfg.get("heap_limit_mb", self.DEFAULT_HEAP_MB))
         self.d8 = os.path.join(self.ffl_root, "projects", "v8", "v8-src", "v8",
                                "out", "fuzz", "d8")
-        self.diff_rate = float(exec_cfg.get("differential_rate",
-                                            self.DEFAULT_DIFF_RATE))
 
     # -- flag selection ----------------------------------------------------
 
@@ -607,74 +494,6 @@ class V8Driver(BaseDriver):
         flags = " ".join(self._choose_flags(facts))
         return f"{self._sanitizer_env()} {self.d8} {flags} {script}"
 
-    # -- differential comparison ------------------------------------------
-
-    def _diff_command(self, script, flags):
-        joined = " ".join(self.BASE_FLAGS + ["--allow-natives-syntax",
-                                             f"--max-old-space-size={self.heap_mb}"]
-                          + flags)
-        return f"{self._sanitizer_env()} {self.d8} {joined} {script}"
-
-    def _digest_of(self, text):
-        """The digest line, or None if the program produced no signal.
-
-        Only the digest is compared. Everything else d8 prints varies with
-        the tier for reasons that are not miscompiles: which uncaught
-        exceptions got as far as being reported, how many times "Stack
-        overflow" was hit (an optimised frame is a different size), the
-        script path in a diagnostic, promise-rejection notices. Comparing
-        whole output produced 14 mismatches in 13 hours and every one of
-        them was one of those.
-
-        fns=0 means the epilogue found no function to call, so the digest
-        is a constant carrying no information about the program.
-        """
-        m = DIGEST_RE.search(text or "")
-        if not m or m.group(2) == "0":
-            return None
-        return m.group(1)
-
-    def _run_differential(self, script, workdir):
-        """Run unoptimised vs optimised and compare.
-
-        Returns (signature, detail) on a confirmed mismatch, else
-        (None, None). A mismatch is re-run before being reported: a
-        difference that does not reproduce is nondeterminism, not a
-        miscompile, and reporting it once is how a fuzzer fills its bug
-        list with noise.
-        """
-        opt_flags = random.choice(self.DIFF_OPT_FLAGS)
-
-        def once(flags):
-            rc, out, err = self._run_command(self._diff_command(script, flags),
-                                             cwd=workdir)
-            # A crash in either run is the crash oracle's business, not
-            # this one; and a timeout gives no comparable output.
-            if rc not in (0, 1):
-                return None
-            combined = f"{out}\n{err}"
-            if classify(combined)["kind"] not in ("clean", "exception"):
-                return None
-            return self._digest_of(out)
-
-        base = once(self.DIFF_BASE_FLAGS)
-        if base is None:
-            return None, None          # no comparable signal
-        opt = once(opt_flags)
-        if opt is None or opt == base:
-            return None, None
-
-        # Confirm. Both sides again, so a one-off difference is discarded.
-        if once(self.DIFF_BASE_FLAGS) != base or once(opt_flags) != opt:
-            return None, None
-
-        detail = (f"jitless vs {' '.join(opt_flags)}\n"
-                  f"digest jitless   = {base}\n"
-                  f"digest optimized = {opt}")
-        # Group by which optimisation configuration disagreed, not by the
-        # digest values, which are unique to each program.
-        return f"CORRECTNESS: {' '.join(opt_flags)}", detail
-
     # -- execution ---------------------------------------------------------
 
     def execute(self, seed):
@@ -682,7 +501,6 @@ class V8Driver(BaseDriver):
         workdir = self._make_workdir()
         cmd = "unknown"
         rc, stdout, stderr = 1, "", ""
-        diff_sig = diff_detail = None
         try:
             facts = analyze_seed(seed.content)
             script = os.path.join(workdir, "test.js")
@@ -690,14 +508,6 @@ class V8Driver(BaseDriver):
                 f.write(apply_harness(seed.content))
             cmd = self._build_command(script, facts)
             rc, stdout, stderr = self._run_command(cmd, cwd=workdir)
-
-            # Only on a run that neither crashed nor was killed: a program
-            # that already found a crash does not also need checking for a
-            # wrong answer.
-            if (self.diff_rate > 0 and random.random() < self.diff_rate
-                    and not self._DIFF_INELIGIBLE.search(seed.content or "")
-                    and not classify(f"{stdout}\n{stderr}")["is_bug"]):
-                diff_sig, diff_detail = self._run_differential(script, workdir)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
@@ -705,9 +515,6 @@ class V8Driver(BaseDriver):
         verdict = classify(output)
         signature = verdict["signature"]
         crashed = verdict["is_bug"]
-        if diff_sig and not crashed:
-            signature, crashed = diff_sig, True
-            stdout = f"{stdout}\n\n=== DIFFERENTIAL MISMATCH ===\n{diff_detail}"
 
         result = ExecutionResult(
             return_code=rc,

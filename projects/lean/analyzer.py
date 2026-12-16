@@ -33,8 +33,6 @@ oracle below is the list of the guilty ones, most specific first:
                    (`compiler.check`), the IR interpreter's "unknown
                    declaration", and "unknown free variable/metavariable"
                    naming an internal `_uniq` id.
-  miscompile       (driver "diff" tool) the natively compiled program and
-                   the interpreter disagree on output or exit status.
   signal           the process died on a signal with none of the above —
                    Lean's own stack-overflow handler excepted (resource).
 
@@ -188,8 +186,7 @@ def classify(output, return_code=None, program="", uses_meta=False, tool="elab",
 
     output: stdout + stderr. program: the source that was run (for the
     expected-message check and the meta/unsafe labels). tool: "elab"
-    (lean file), "run" (lean --run: also executes main), "diff" (native vs
-    interpreted; the driver reports a mismatch itself)."""
+    (lean file), "run" (lean --run: also executes main)."""
     out = output or ""
     # `--json` prints each message as one JSON line, newlines escaped: the
     # same message must give the same signature either way.

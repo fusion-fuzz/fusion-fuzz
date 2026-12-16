@@ -22,14 +22,6 @@ execution:
   # files as resource exhaustion — before the ulimit turns it into a bare
   # allocation failure that looks like a crash.
   heap_limit_mb: 1024
-  # Fraction of executions that also run a differential (correctness)
-  # check: the same program under --jitless and under the optimising
-  # compilers, compared. A miscompile computes a wrong answer without
-  # crashing, so it is invisible to the crash oracle — and it is V8's most
-  # productive bug class. Each check costs two extra runs (three when it
-  # has to confirm a mismatch), so this trades crash throughput directly.
-  # Set to 0 to disable.
-  differential_rate: 0.30
 
 analysis:
   # The coarse net. projects/v8/analyzer.py makes the actual decision and
@@ -88,11 +80,6 @@ paths:
       reason: "calls V8's deliberate DCHECK(false) trigger"
     - pattern: '%(?:AbortJS|SystemBreak)\s*\('
       reason: "deliberately aborts the process"
-    # NOTE: seeds that cannot take part in a differential comparison —
-    # those calling %GetOptimizationStatus, %IsBeingInterpreted, Math.random
-    # and the rest — are deliberately NOT excluded here. They are still
-    # worth fuzzing for crashes; projects/v8/driver.py skips only the
-    # correctness comparison for them (V8Driver._DIFF_INELIGIBLE).
     # Tests that assert V8 must *fail* to compile them. Like clang's
     # -verify tests, their expected output is a diagnostic.
     - pattern: '(?m)^//\s*Files:.*mjsunit\.js|^//\s*MODULE\b'

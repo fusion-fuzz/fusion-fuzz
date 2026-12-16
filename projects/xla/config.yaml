@@ -3,21 +3,22 @@ project_name: "xla"
 execution:
   # projects/xla/driver.py builds the real command per seed (tool, passes,
   # XLA_FLAGS); this is only BaseDriver's fallback.
-  command: "projects/xla/bin/run_hlo_module --platform=cpu --reference_platform=interpreter {seed_path}"
-  # run_hlo_module compiles with LLVM and then runs the module twice (CPU
-  # and the HLO evaluator); a fused module with big shapes can take a few
-  # seconds on the evaluator. Enough to be sure a timeout means a hang.
+  command: "projects/xla/bin/run_hlo_module --platform=cpu --reference_platform= {seed_path}"
+  # run_hlo_module compiles with LLVM and then runs the module; a fused
+  # module with big shapes can take a few seconds. Enough to be sure a
+  # timeout means a hang.
   timeout: 40
   concurrency: 12
   # fusion is pure Python and serialises on the GIL with many worker
   # threads; forked worker processes measured ~3x on clang/mlir.
   worker_model: processes
   # Address-space cap per execution (`ulimit -v` in the driver): a fused
-  # module can declare a f32[100000,100000] and the evaluator will happily
-  # try to materialise it. 8 GB, not 4: run_hlo_module's interpreter run
-  # aborts under a 4 GB address-space limit (thread pools and arenas
-  # reserve far more than they touch); 8 GB is the smallest cap that ran
-  # the smoke module, and resident use stays far below it.
+  # module can declare a f32[100000,100000] and the runner will happily
+  # try to materialise it. 8 GB, not 4: run_hlo_module aborted under a
+  # 4 GB address-space limit when it also ran the HLO evaluator (thread
+  # pools and arenas reserve far more than they touch); 8 GB is the
+  # smallest cap measured to run the smoke module, and resident use stays
+  # far below it.
   mem_limit_mb: 8192
 
 analysis:
@@ -45,7 +46,6 @@ analysis:
     - "UndefinedBehaviorSanitizer"
     - "runtime error:"
     - "INTERNAL:"
-    - "first mismatch at array index"
   # A fused HLO module is usually ill-typed — two modules' shapes rarely
   # agree — so a parser or verifier diagnostic is the expected outcome.
   syntax_patterns:

@@ -463,7 +463,7 @@ def test_harness_is_not_baked_into_fusion_output():
         strategy = get_strategies("v8", **kw)[0]
         child = strategy.fuse(Seed(content="function u(x){return x;}\nu(1);\n"),
                               Seed(content="function v(y){return y;}\nv(2);\n"))
-        for marker in ("__ffl_heat", "__ffl_pre", "FFLDIGEST",
+        for marker in ("__ffl_heat", "__ffl_pre",
                        "%OptimizeFunctionOnNextCall"):
             assert marker not in child.content, (kw, marker)
 
@@ -474,7 +474,8 @@ def test_driver_applies_the_harness_at_execution_time():
     wrapped = driver_mod.apply_harness(src)
     # The flags line must stay first; nothing may displace it.
     assert wrapped.splitlines()[0] == "// Flags: --expose-gc"
-    assert "FFLDIGEST" in wrapped
+    assert "__ffl_heat" in wrapped
+    assert "FFLDIGEST" not in wrapped
     assert "function a(x) { return x; }" in wrapped
     # The names are found lexically. A snapshot of globalThis cannot do
     # this: `function a` is hoisted, so it is already on the global object
@@ -530,94 +531,3 @@ def test_absurd_numeric_flag_values_are_rejected():
     assert "--stack-size=2147483647" not in facts["flags"]
     assert "--expose-gc" in facts["flags"]
     assert "--stack-size=100" in facts["flags"]
-
-
-# ---------------------------------------------------------------------------
-# Differential (correctness) testing
-# ---------------------------------------------------------------------------
-
-def _diff_driver(**exec_cfg):
-    driver_mod = _load("ffl_v8_driver_diff", "projects/v8/driver.py")
-    return driver_mod.V8Driver({"execution": exec_cfg})
-
-
-def test_digest_is_emitted_and_tier_independent_by_construction():
-    """The digest may only contain values that are equal by definition in
-    both configurations — otherwise every program is a false mismatch."""
-    driver_mod = _load("ffl_v8_driver_digest", "projects/v8/driver.py")
-    epi = driver_mod._JS_EPILOGUE
-    # Object identity and contents never enter it.
-    assert '"o:" + t' in epi
-    # An error contributes its *type*; a message can carry a line number
-    # or a value formatted differently by an optimised frame.
-    assert '"E:" + ((e && e.name)' in epi
-    # -0 and NaN are canonicalised rather than stringified.
-    assert '"n:NaN"' in epi and '"n:-0"' in epi
-
-
-def test_differential_flags_differ_only_in_optimization():
-    """Both sides must be --predictable, or the comparison measures the
-    scheduler and the GC instead of the compiler."""
-    drv = _diff_driver()
-    assert "--predictable" in drv.DIFF_BASE_FLAGS
-    assert "--jitless" in drv.DIFF_BASE_FLAGS
-    for flags in drv.DIFF_OPT_FLAGS:
-        assert "--predictable" in flags
-        assert "--jitless" not in flags
-
-
-def test_only_the_digest_is_compared():
-    """Everything else d8 prints varies with the tier legitimately.
-
-    Comparing whole output ran for 13 hours and produced 14 mismatches,
-    every one of them a difference in which uncaught exceptions were
-    reported, how many "Stack overflow" lines were hit, or the script
-    path in a diagnostic — not one a miscompile.
-    """
-    drv = _diff_driver()
-    noisy = ("FFLDIGEST 12345 fns=3\n"
-             "/tmp/x/test.js:9: ReferenceError: q is not defined\n"
-             "Stack overflow\nStack overflow\n"
-             "1 pending unhandled Promise rejection(s) detected.\n")
-    assert drv._digest_of(noisy) == "12345"
-
-
-def test_a_digest_with_no_functions_carries_no_signal():
-    """fns=0 means the epilogue found nothing to call, so the digest is a
-    constant and comparing it says nothing about the program."""
-    drv = _diff_driver()
-    assert drv._digest_of("FFLDIGEST 0 fns=0\n") is None
-    assert drv._digest_of("no digest at all\n") is None
-
-
-def test_differential_can_be_disabled():
-    assert _diff_driver(differential_rate=0).diff_rate == 0
-    assert _diff_driver(differential_rate=0.5).diff_rate == 0.5
-
-
-def test_tier_reporting_natives_skip_the_differential_check():
-    """Natives that report the compiler's own state are a guaranteed
-    mismatch: reporting the tier is their purpose, and the tier is exactly
-    what the two configurations differ in.
-
-    %IsBeingInterpreted is the one this adapter missed, and it produced
-    the campaign's first differential finding.
-    """
-    drv = _diff_driver()
-    for src in ("function f(){ return %IsBeingInterpreted(); }",
-                "function f(){ return %GetOptimizationStatus(f); }",
-                "function f(){ return %ActiveTierIsTurbofan(f); }",
-                "function f(){ return %IsTurbofanEnabled(); }",
-                "function f(){ return %CurrentFrameIsTurbofan(); }",
-                "function f(){ return Math.random(); }",
-                "function f(){ return new Date().getTime(); }",
-                "function f(){ try { null.x } catch (e) { return e.stack; } }"):
-        assert drv._DIFF_INELIGIBLE.search(src), src
-
-
-def test_ordinary_programs_remain_differential_eligible():
-    drv = _diff_driver()
-    for src in ("function f(x){ return x * 2; }",
-                "function g(a){ let s = 0; for (const v of a) s += v; return s; }",
-                "function h(){ return %OptimizeFunctionOnNextCall(h); }"):
-        assert not drv._DIFF_INELIGIBLE.search(src), src

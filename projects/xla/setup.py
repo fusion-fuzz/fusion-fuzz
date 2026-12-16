@@ -5,10 +5,7 @@ Called by main.py as setup(project_root) inside the ffe-xla container.
 Leaves two binaries under projects/xla/bin/:
 
   run_hlo_module   parses an HLO text module, compiles it for the CPU
-                   backend, runs it on random inputs and (by default)
-                   compares the result against XLA's HLO evaluator
-                   ("interpreter") — a differential oracle on top of the
-                   crash oracle.
+                   backend and runs it on random inputs.
   hlo-opt          the HLO pass driver: parse + verify, run a named list
                    of HLO passes or the whole CPU optimisation pipeline,
                    or lower all the way to LLVM IR (`--stage=llvm`).

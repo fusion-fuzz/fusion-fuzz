@@ -10,12 +10,9 @@ Two tools, two oracles
 ----------------------
   run_hlo_module   compile for the CPU backend (the full HLO pipeline, then
                    LLVM codegen through XLA's emitters and the thunk
-                   runtime), execute on random inputs and — most of the
-                   time — run the same module through the HLO evaluator
-                   and compare. That is the crash oracle over the whole
-                   compiler *and* a differential oracle over the generated
-                   code. It is the default for modules the CPU runner can
-                   execute.
+                   runtime) and execute on random inputs: the crash oracle
+                   over the whole compiler and the generated code. It is
+                   the default for modules the CPU runner can execute.
 
   hlo-opt          the pass driver. `--stage=hlo` runs the CPU backend's
                    HLO optimisation pipeline and prints the result;
@@ -38,15 +35,11 @@ backend configurations over time. Every flag name here was taken from
 xla/xla.proto in the pinned checkout; an unknown flag makes the tool exit
 before it reads the module.
 
-Fast-math is never drawn together with the interpreter comparison: a
-reduction under fast-math can legitimately differ from the evaluator, and
-the point of the comparison is a mismatch that cannot be legitimate.
-
 Containment
 -----------
 Each run gets its own working directory and an address-space ulimit from
 execution.mem_limit_mb (a fused module can declare an enormous shape and
-the evaluator will try to materialise it). The subprocess runs in its own
+the runner will try to materialise it). The subprocess runs in its own
 session so a timeout kills the whole process group.
 """
 
@@ -75,8 +68,6 @@ class XLADriver(BaseDriver):
 
     #: Share of runs that go to run_hlo_module when the module is runnable.
     RUN_SHARE = 0.55
-    #: Of those, share that also runs the interpreter and compares.
-    COMPARE_SHARE = 0.7
 
     #: hlo-opt modes and their draw weights.
     #: `passes` runs the named passes on the unverified module (hlo-opt has
@@ -205,7 +196,6 @@ class XLADriver(BaseDriver):
         ("--xla_gpu_ptx_compiler_extra_flags", ["-O0", "-O1", "--maxrregcount=32", "--allow-expensive-optimizations=true"]),
     ]
 
-    #: Only drawn when no interpreter comparison is made.
     FAST_MATH_FLAGS = [
         ("--xla_cpu_enable_fast_math", ["true"]),
         ("--xla_cpu_fast_math_honor_nans", ["false"]),
@@ -327,8 +317,8 @@ class XLADriver(BaseDriver):
 
     # ── flag drawing ──────────────────────────────────────────────────
 
-    def _draw_flags(self, allow_fast_math):
-        pool = list(self.OPT_FLAGS) + (list(self.FAST_MATH_FLAGS) if allow_fast_math else [])
+    def _draw_flags(self):
+        pool = list(self.OPT_FLAGS) + list(self.FAST_MATH_FLAGS)
         k = random.choice([0, 0, 1, 1, 2, 3])
         flags = []
         for name, values in random.sample(pool, min(k, len(pool))):
@@ -347,21 +337,13 @@ class XLADriver(BaseDriver):
         """Whether run_hlo_module can execute this module on one CPU."""
         return not facts.get("has_collectives") and not facts.get("has_custom_call")
 
-    _RNG_OPS = ("rng", "rng-bit-generator", "rng-get-and-update-state")
-
-    def _comparable(self, facts):
-        """Whether a CPU-vs-interpreter comparison can mean anything: a
-        module drawing random numbers differs between backends by design
-        (first batch: an `rng_uniform` module filed as a mismatch)."""
-        return not any(op in self._RNG_OPS for op in facts.get("opcodes", []))
-
     def _ulimit(self):
         if self.mem_limit_mb > 0:
             return f"ulimit -v {self.mem_limit_mb * 1024}; "
         return ""
 
     def _build_command(self, seed_file, facts, dryrun=False):
-        """(command, tool, compares)"""
+        """(command, tool)"""
         # ulimit -n: absl's symbolizer wants a spare high fd ("Unable to get
         # high fd: limit=1024") or every stack trace is `(unknown)`.
         env = ("ASAN_OPTIONS='abort_on_error=1:detect_leaks=0:symbolize=1' "
@@ -370,11 +352,10 @@ class XLADriver(BaseDriver):
             # Does the CPU backend accept the module at all: parse, verify,
             # run the HLO pipeline, no codegen and no draw.
             cmd = f"{env}{self._ulimit()}{self.hlo_opt} --platform=cpu --stage=hlo --o=/dev/null {seed_file}"
-            return cmd, "hlo-opt", False
+            return cmd, "hlo-opt"
         if self._runnable(facts) and random.random() < self.RUN_SHARE:
-            compare = self._comparable(facts) and random.random() < self.COMPARE_SHARE
-            flags = ["--platform=cpu", "--random_init_input_literals=true"]
-            flags.append("--reference_platform=interpreter" if compare else "--reference_platform=")
+            flags = ["--platform=cpu", "--random_init_input_literals=true",
+                     "--reference_platform="]
             if random.random() < 0.2:
                 flags.append("--use_large_float_range=true")
             if random.random() < 0.15:
@@ -383,9 +364,9 @@ class XLADriver(BaseDriver):
                     flags.append("--different_random_seeds=true")
             if random.random() < 0.1:
                 flags.append("--isolate_instructions=true")
-            flags += self._draw_flags(allow_fast_math=not compare)
+            flags += self._draw_flags()
             cmd = f"{env}{self._ulimit()}{self.run_hlo_module} {' '.join(flags)} {seed_file}"
-            return cmd, "run_hlo_module", compare
+            return cmd, "run_hlo_module"
         # hlo-opt, GPU backend compile-only when that binary was built
         if os.path.exists(self.hlo_opt_gpu) and self.gpu_specs and random.random() < self.GPU_SHARE:
             spec, base = self._draw_gpu_spec()
@@ -405,7 +386,7 @@ class XLADriver(BaseDriver):
             gpu_env = f"LD_LIBRARY_PATH={os.path.join(self.bin_dir, 'gpu_lib')} "
             cap = f"ulimit -v {max(self.mem_limit_mb, 16384) * 1024}; " if self.mem_limit_mb else ""
             cmd = f"{env}{cap}{gpu_env}{self.hlo_opt_gpu} {' '.join(flags)} --o=/dev/null {seed_file}"
-            return cmd, "hlo-opt-gpu", False
+            return cmd, "hlo-opt-gpu"
         binary = self.hlo_opt
         if os.path.exists(self.hlo_opt_asan) and random.random() < 0.5:
             binary = self.hlo_opt_asan
@@ -425,9 +406,9 @@ class XLADriver(BaseDriver):
             flags.append(f"--stage={random.choice(stages)}")
         else:
             flags.append("--stage=hlo")
-        flags += self._draw_flags(allow_fast_math=True)
+        flags += self._draw_flags()
         cmd = f"{env}{self._ulimit()}{binary} {' '.join(flags)} --o=/dev/null {seed_file}"
-        return cmd, ("hlo-opt-passes" if mode == "passes" else "hlo-opt"), False
+        return cmd, ("hlo-opt-passes" if mode == "passes" else "hlo-opt")
 
     # ── execution ─────────────────────────────────────────────────────
 
@@ -443,7 +424,7 @@ class XLADriver(BaseDriver):
                 f.write(seed.content)
             facts = seed.metadata if isinstance(seed.metadata, dict) and "opcodes" in seed.metadata \
                 else analyze_seed(seed.content)
-            cmd, tool, _compare = self._build_command(
+            cmd, tool = self._build_command(
                 seed_file, facts, dryrun=getattr(self, "dryrun_mode", False))
             rc, stdout, stderr = self._run_command(cmd, cwd=workdir)
             if tool == "hlo-opt-gpu" and stderr:

@@ -13,11 +13,7 @@ What varies per run:
                  compile every declaration (the compiler runs on every
                  `def`, not only on `#eval`), most of the weight;
            run   `lean --run file.lean` on a program with `main`: the IR
-                 interpreter executes it after elaboration;
-           diff  `lean -c` + `leanc` + the native binary, against
-                 `lean --run` of the same file: a miscompile shows up as
-                 different output or exit status. Only for programs whose
-                 output is deterministic.
+                 interpreter executes it after elaboration.
   outputs  `-o x.olean` (module serialisation), `-i x.ilean`, `-c x.c`
            (C emission), `--json`, `--stats`, `--profile`.
   checks   the frontend's own debug checks: `compiler.check` (LCNF type
@@ -60,18 +56,11 @@ _META_RE = re.compile(
     r'\bCommandElabM\b|\bTacticM\b|\bCoreM\b|\baddDecl\b|\bmkApp|\bLean\.Expr\b|\bExpr\.', re.M)
 _UNSAFE_RE = re.compile(r'\bunsafe\b|unsafeCast|ptrAddrUnsafe|unsafeBaseIO|unsafeIO|'
                         r'implemented_by|@\[extern|withPtr|unsafeEIO')
-# Output that is not a function of the program text.
-_NONDET_RE = re.compile(
-    r'monoMsNow|monoNanosNow|IO\.rand|stdGenRef|randNat|getRandomBytes|IO\.Process|'
-    r'getEnv|IO\.FS|FilePath|readFile|writeFile|IO\.sleep|Task\.|IO\.asTask|BaseIO\.asTask|'
-    r'Thread|ptrAddr|getNumHeartbeats|IO\.getStdin|getLine|IO\.appPath|currentDir|'
-    r'Std\.Time|IO\.getTID|\bdbgTrace|panic!|unreachable!|assert!|IO\.Ref|ST\.Ref', re.M)
 
 
 class LeanDriver(BaseDriver):
     ASAN_SHARE = 0.3
     RUN_SHARE = 0.35          # of programs that define `main`
-    DIFF_SHARE = 0.10         # of deterministic programs that define `main`
 
     # `--memory` is Lean's own heap limit (MB): a runaway `decide` or
     # `#reduce` fails with an out-of-memory error instead of swapping.
@@ -190,9 +179,6 @@ class LeanDriver(BaseDriver):
             return f"{pre}{lean} {' '.join(flags)} {seed_file} </dev/null", "elab", tc
         has_main = bool(_MAIN_RE.search(content))
         flags = self._flags(workdir)
-        if has_main and tc.get("leanc") and not _NONDET_RE.search(content) and \
-                random.random() < self.DIFF_SHARE:
-            return self._diff_command(tc, pre, seed_file, workdir), "diff", tc
         if has_main and random.random() < self.RUN_SHARE:
             # `--run` must be the last option: everything after the file is
             # passed to `main`.
@@ -201,63 +187,6 @@ class LeanDriver(BaseDriver):
             return (f"{pre}timeout -s KILL {run_t} {lean} {' '.join(flags)} --run {seed_file} "
                     f"</dev/null"), "run", tc
         return f"{pre}{lean} {' '.join(flags)} {seed_file} </dev/null", "elab", tc
-
-    def _diff_command(self, tc, pre, seed_file, workdir):
-        """Native vs interpreted. Prints FFL markers the driver parses:
-        the elaboration's own output (`lean -c`) is a prefix of `lean
-        --run`'s, and what follows it is `main`'s output."""
-        lean, leanc = tc["lean"], tc["leanc"]
-        c, exe = os.path.join(workdir, "out.c"), os.path.join(workdir, "prog")
-        e1, e2, e3 = (os.path.join(workdir, n) for n in ("elab.out", "native.out", "interp.out"))
-        opts = "-DElab.inServer=true -Dlinter.all=false -Dcompiler.postponeCompile=false"
-        t = max(10, self.timeout // 4)
-        return (
-            f"{pre}{lean} {opts} -c={c} {seed_file} </dev/null >{e1} 2>&1; ELAB_RC=$?; "
-            f"cat {e1}; "
-            f"if [ $ELAB_RC -eq 0 ]; then "
-            f"  {leanc} -O3 -o {exe} {c} >/dev/null 2>&1 || {{ echo FFL_LEANC_FAILED; exit 0; }}; "
-            f"  timeout -s KILL {t} {exe} </dev/null >{e2} 2>&1; NAT_RC=$?; "
-            f"  timeout -s KILL {t} {lean} {opts} --run {seed_file} </dev/null >{e3} 2>&1; INT_RC=$?; "
-            f"  echo FFL_NATIVE_RC=$NAT_RC FFL_INTERP_RC=$INT_RC; "
-            f"  echo FFL_NATIVE_BEGIN; cat {e2}; echo FFL_NATIVE_END; "
-            f"  echo FFL_INTERP_BEGIN; cat {e3}; echo FFL_INTERP_END; "
-            f"fi; exit $ELAB_RC")
-
-    # ── differential verdict ──────────────────────────────────────────
-
-    @staticmethod
-    def _section(text, name):
-        m = re.search(rf"FFL_{name}_BEGIN\n(.*?)FFL_{name}_END", text, re.S)
-        return m.group(1) if m else None
-
-    def _diff_verdict(self, stdout):
-        m = re.search(r"FFL_NATIVE_RC=(\d+) FFL_INTERP_RC=(\d+)", stdout)
-        if not m:
-            return None
-        nat_rc, int_rc = int(m.group(1)), int(m.group(2))
-        native = self._section(stdout, "NATIVE") or ""
-        interp = self._section(stdout, "INTERP") or ""
-        elab = stdout[:stdout.find("FFL_NATIVE_RC")] if "FFL_NATIVE_RC" in stdout else ""
-        elab = elab.replace("FFL_LEANC_FAILED\n", "")
-        if 137 in (nat_rc, int_rc):
-            return None                   # one side ran out of time
-        if not interp.startswith(elab):
-            return None                   # the elaboration output differed; not comparable
-        interp_main = interp[len(elab):]
-        if nat_rc != int_rc and (nat_rc >= 128 or nat_rc < 0):
-            v = classify(native, nat_rc, tool="run")
-            if v["is_bug"] or nat_rc in (134, 139, 132, 136, 135):
-                return {"kind": "miscompile",
-                        "signature": f"native binary dies (rc {nat_rc}), interpreter rc {int_rc}",
-                        "is_bug": True, "is_valid": True}
-        if nat_rc != int_rc or native.strip() != interp_main.strip():
-            if "PANIC" in native or "PANIC" in interp_main:
-                return None               # both report a panic differently: not a value
-            return {"kind": "miscompile",
-                    "signature": "native and interpreted output differ"
-                                 + (f" (rc {nat_rc} vs {int_rc})" if nat_rc != int_rc else ""),
-                    "is_bug": True, "is_valid": True}
-        return None
 
     # ── execution ─────────────────────────────────────────────────────
 
@@ -281,13 +210,7 @@ class LeanDriver(BaseDriver):
         uses_meta = bool(_META_RE.search(content))
         unsafe = bool(_UNSAFE_RE.search(content))
         out = (stdout or "") + "\n" + (stderr or "")
-        if tool == "diff":
-            verdict = classify(out.replace("FFL_NATIVE_BEGIN", "").replace("FFL_INTERP_BEGIN", ""),
-                               rc, content, uses_meta, "run", unsafe)
-            if not verdict["is_bug"] and not unsafe:
-                verdict = self._diff_verdict(stdout or "") or verdict
-        else:
-            verdict = classify(out, rc, content, uses_meta, tool, unsafe)
+        verdict = classify(out, rc, content, uses_meta, tool, unsafe)
         crashed = bool(verdict["is_bug"])
         if verdict["kind"] in ("resource", "timeout", "rejected") and rc != 0 and \
                 not re.search(r"error", out):
