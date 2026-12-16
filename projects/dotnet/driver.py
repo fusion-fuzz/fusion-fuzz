@@ -32,14 +32,6 @@ devirtualisation, optimisation repetition, phases switched off one by
 one) perturb the optimiser's choices so an assumption breaks on a seed's
 code instead of waiting for the one input that happens to trigger it.
 
-Differential run
-----------------
-When the child is deterministic (analyzer.analyze_seed), a run whose
-tests all finished is repeated with every method at MinOpts, the JIT's
-unoptimised mode, under the same ISA settings; a different return value
-or exception from any test, or different output, is a miscompilation in
-one of the two (analyzer.compare_runs).
-
 What the driver reports
 -----------------------
 Validity means "Roslyn accepted it": the return code is 1 exactly when
@@ -60,7 +52,7 @@ import time
 from core.driver import BaseDriver, ExecutionResult
 
 try:
-    from projects.dotnet.analyzer import analyze_seed, classify, classify_compile, compare_runs
+    from projects.dotnet.analyzer import analyze_seed, classify, classify_compile
     from projects.dotnet.setup import core_root, find_csc, ref_dir, runner_dir
 except ImportError:  # pragma: no cover - direct-load fallback
     _here = os.path.dirname(os.path.abspath(__file__))
@@ -73,8 +65,7 @@ except ImportError:  # pragma: no cover - direct-load fallback
 
     _a = _load("ffl_dotnet_analyzer", os.path.join(_here, "analyzer.py"))
     _s = _load("ffl_dotnet_setup", os.path.join(_here, "setup.py"))
-    analyze_seed, classify, classify_compile, compare_runs = (
-        _a.analyze_seed, _a.classify, _a.classify_compile, _a.compare_runs)
+    analyze_seed, classify, classify_compile = _a.analyze_seed, _a.classify, _a.classify_compile
     core_root, find_csc, ref_dir, runner_dir = _s.core_root, _s.find_csc, _s.ref_dir, _s.runner_dir
 
 
@@ -141,8 +132,8 @@ class DotnetDriver(BaseDriver):
         "GET_RANGE", "KNOWNBITS_BUDGET", "KNOWNBITS_RELOPS",
     ]
 
-    # Instruction sets switched off; applied to both runs of a differential
-    # pair (an `IsSupported` check legitimately changes the output).
+    # Instruction sets switched off: the JIT takes its software fallback
+    # for every intrinsic an `IsSupported` check then turns away.
     ISA_ENVS = [{"EnableAVX2": "0"}, {"EnableAVX": "0"}, {"EnableHWIntrinsic": "0"}, {}]
     ISA_WEIGHTS = [8, 4, 4, 84]
 
@@ -162,7 +153,6 @@ class DotnetDriver(BaseDriver):
         exec_cfg = config.get("execution", {})
         self.heap_mb = int(exec_cfg.get("heap_mb", 768))
         self.run_timeout = int(exec_cfg.get("run_timeout", self.timeout))
-        self.diff_prob = float(exec_cfg.get("differential_probability", 0.6))
         self.debug_prob = float(exec_cfg.get("debug_compile_probability", 0.25))
         root = os.path.join(self.ffl_root, "projects", "dotnet")
         self.root = root
@@ -202,9 +192,8 @@ class DotnetDriver(BaseDriver):
         env.update(rng.choices(self.GC_ENVS, weights=self.GC_WEIGHTS, k=1)[0])
         if rng.random() < 0.1:
             env["ReadyToRun"] = "0"
-        isa = dict(rng.choices(self.ISA_ENVS, weights=self.ISA_WEIGHTS, k=1)[0])
-        env.update(isa)
-        return env, isa
+        env.update(rng.choices(self.ISA_ENVS, weights=self.ISA_WEIGHTS, k=1)[0])
+        return env
 
     def _env_prefix(self, env):
         full = dict(self.BASE_ENV)
@@ -250,7 +239,7 @@ class DotnetDriver(BaseDriver):
                     rc, stderr = 0, "csc TIMEOUT"
             else:
                 phase = "run"
-                env, isa = self._choose_env(rng, facts)
+                env = self._choose_env(rng, facts)
                 run = f"{shlex.quote(self.corerun)} {shlex.quote(self.runner)} {shlex.quote(dll)}"
                 cmd = f"{self._env_prefix(env)} {run}"
                 rrc, rout, rerr = self._run(cmd, workdir, self.run_timeout)
@@ -259,24 +248,6 @@ class DotnetDriver(BaseDriver):
                     rc, stdout, stderr = rrc, rout, rerr
                 else:
                     rc, stdout, stderr = 0, rout + ("\n" + rerr if rerr else ""), ""
-                    if (rrc == 0 and "FFE-DONE" in rout and env.get("JITMinOpts") != "1"
-                            and not facts["nondeterministic"] and not facts["uses_unsafe"]
-                            and rng.random() < self.diff_prob):
-                        phase = "diff"
-                        ref_env = dict(isa, JITMinOpts="1", TieredCompilation="0")
-                        ref_cmd = f"{self._env_prefix(ref_env)} {run}"
-                        frc, fout, ferr = self._run(ref_cmd, workdir, self.run_timeout)
-                        rv = classify(f"{fout}\n{ferr}", facts)
-                        if rv["is_bug"]:
-                            verdict, rc, stdout, stderr, cmd = rv, frc, fout, ferr, ref_cmd
-                        elif frc == 0:
-                            d = compare_runs(fout, rout, facts)
-                            if d:
-                                verdict = d
-                                rc = 0
-                                stdout = rout
-                                stderr = (f"{d['detail']}\n--- minopts run ({ref_cmd})\n{fout}"
-                                          f"\n--- optimised run\n{rout}")
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 

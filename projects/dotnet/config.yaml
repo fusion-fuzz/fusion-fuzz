@@ -14,9 +14,6 @@ execution:
   # DOTNET_GCHeapHardLimit per process (`ulimit -v` cannot cap .NET: the
   # GC reserves its whole address range up front).
   heap_mb: 768
-  # Share of deterministic children whose clean run is repeated at
-  # MinOpts and compared (analyzer.compare_runs).
-  differential_probability: 0.6
   # Share of compiles with Roslyn's optimiser off (the suite's _d tests):
   # different IL shapes for the JIT.
   debug_compile_probability: 0.25

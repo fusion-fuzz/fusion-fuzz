@@ -19,10 +19,6 @@ Three oracles, in the order the driver meets them:
     family), or an invokedynamic's bootstrap fails. A program cannot
     cause these from source; the bytecode is wrong.
 
-compare_runs adds a fourth: the same child compiled with and without the
-backend's bytecode optimisations must return the same thing from every
-`box`.
-
 This module only judges. Running things is projects/kotlin/driver.py.
 """
 
@@ -139,47 +135,8 @@ def _strip_types(detail):
     return re.sub(r"'[^']*'", "'<sig>'", detail) if len(detail) > 80 else detail
 
 
-# -- differential ---------------------------------------------------------------
-
-_RESULT_RE = re.compile(r'^FFL-RESULT (\S+) (.*)$', re.M)
-
-
-def results(output):
-    # An object's default toString carries its identity hash, and a
-    # lambda's class name the address of its hidden class
-    # (`TKt$$Lambda/0x00007f6978001c08`).
-    def norm(v):
-        v = re.sub(r'@[0-9a-f]{4,}\b', '@<h>', v.strip())
-        return re.sub(r'/0x[0-9a-f]+\b', '/0x<a>', v)
-    return {m.group(1): norm(m.group(2)) for m in _RESULT_RE.finditer(output or "")}
-
-
-def _outcome_kind(v):
-    """`ret` for a returned value, the exception's simple name otherwise."""
-    return "ret" if v.startswith("ret=") else v.split("=", 1)[-1].rsplit(".", 1)[-1]
-
-
-def compare_runs(ref_out, test_out, facts=None):
-    """A box function that returns or throws differently between the two
-    compilations is a miscompilation in one of them."""
-    ref, test = results(ref_out), results(test_out)
-    if not ref or not test or "FFL-DONE" not in (ref_out or "") or "FFL-DONE" not in (test_out or ""):
-        return None
-    for name in sorted(set(ref) & set(test)):
-        if ref[name] != test[name]:
-            return {"kind": "miscompile", "is_bug": True,
-                    "signature": f"KOTLIN-DIFF: {_outcome_kind(ref[name])} vs {_outcome_kind(test[name])}",
-                    "detail": f"{name}: {ref[name]!r} (reference) vs {test[name]!r}"}
-    return None
-
-
 # -- seed facts -------------------------------------------------------------------
 
-_NONDET_RE = re.compile(
-    r'\bSystem\.(?:nanoTime|currentTimeMillis|identityHashCode|getProperty|getenv)\b|'
-    r'\bRandom\b|\bhashCode\s*\(|\bThread\b|\bWeakReference\b|\bSoftReference\b|\bSystem\.gc\b|'
-    r'\bRuntime\b|\bstackTrace\b|\bStackTrace|\bLocalDate|\bInstant\b|\bClock\b|\bUUID\b|'
-    r'===|!==|\bdeclaredMethods\b|\bdeclaredFields\b|\bassert\s*\(')
 _DIRECTIVE_RE = re.compile(r'^//\s*([A-Z][A-Z0-9_]+)\s*(?::\s*(.*))?$', re.M)
 
 
@@ -196,6 +153,5 @@ def analyze_seed(content, filename=""):
     return {
         "directives": d,
         "with_reflect": "WITH_REFLECT" in d or "FULL_JDK" in d and "kotlin.reflect" in content,
-        "nondeterministic": bool(_NONDET_RE.search(content)),
         "line_count": content.count("\n") + 1,
     }

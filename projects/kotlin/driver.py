@@ -36,13 +36,6 @@ lambda and SAM-conversion codegen (invokedynamic or classes), string
 concatenation strategy, JVM default-method mode, assertion and null-check
 codegen, and the backend's optimisation passes on or off.
 
-Differential run
-----------------
-When the child is deterministic (analyzer.analyze_seed) and every box
-ran, it is compiled again with the bytecode optimisations toggled and
-run again; a box that returns or throws differently is a miscompilation
-(analyzer.compare_runs).
-
 What the driver reports
 -----------------------
 rc 1 exactly when kotlinc rejected the program; 0 when it compiled,
@@ -65,7 +58,7 @@ import time
 from core.driver import BaseDriver, ExecutionResult
 
 try:
-    from projects.kotlin.analyzer import analyze_seed, classify_compile, classify_run, compare_runs
+    from projects.kotlin.analyzer import analyze_seed, classify_compile, classify_run
     from projects.kotlin.setup import java_bin, kotlin_home, server_dir
 except ImportError:  # pragma: no cover - direct-load fallback
     _here = os.path.dirname(os.path.abspath(__file__))
@@ -78,8 +71,8 @@ except ImportError:  # pragma: no cover - direct-load fallback
 
     _a = _load("ffl_kotlin_analyzer", os.path.join(_here, "analyzer.py"))
     _s = _load("ffl_kotlin_setup", os.path.join(_here, "setup.py"))
-    analyze_seed, classify_compile, classify_run, compare_runs = (
-        _a.analyze_seed, _a.classify_compile, _a.classify_run, _a.compare_runs)
+    analyze_seed, classify_compile, classify_run = (
+        _a.analyze_seed, _a.classify_compile, _a.classify_run)
     java_bin, kotlin_home, server_dir = _s.java_bin, _s.kotlin_home, _s.server_dir
 
 
@@ -223,7 +216,6 @@ class KotlinDriver(BaseDriver):
         exec_cfg = config.get("execution", {})
         self.run_timeout = int(exec_cfg.get("run_timeout", 10))
         self.heap_mb = int(exec_cfg.get("heap_mb", 1024))
-        self.diff_prob = float(exec_cfg.get("differential_probability", 0.4))
         self.max_idle = int(exec_cfg.get("concurrency", 6))
         root = os.path.join(self.ffl_root, "projects", "kotlin")
         self.root = root
@@ -409,7 +401,7 @@ class KotlinDriver(BaseDriver):
             content = seed.content or ""
             facts = analyze_seed(content)
             src = os.path.join(workdir, "t.kt")
-            launcher, pkg, boxes = launcher_source(content)
+            launcher, pkg, _ = launcher_source(content)
             lsrc = os.path.join(workdir, f"{_LAUNCHER_NAME}.kt")
             with open(src, "w", encoding="utf-8") as f:
                 f.write(content)
@@ -450,34 +442,6 @@ class KotlinDriver(BaseDriver):
                     rc, stdout, stderr = rrc, rout, rerr
                 else:
                     rc, stdout, stderr = 0, rout + ("\n" + rerr if rerr else ""), ""
-                    if (rrc == 0 and "FFL-DONE" in rout and boxes
-                            and not facts["nondeterministic"] and rng.random() < self.diff_prob):
-                        phase = "diff"
-                        ref_flags = ([f for f in flags if f != "-Xno-optimize"]
-                                     if "-Xno-optimize" in flags else flags + ["-Xno-optimize"])
-                        out2 = os.path.join(workdir, "out2")
-                        args2 = self._args(ref_flags, out2, [src, lsrc])
-                        c2, o2 = self._compile_warm(args2)
-                        v2 = classify_compile(o2, c2)
-                        if v2["is_bug"]:
-                            cmd2 = self.cold_command(args2)
-                            frc, fout, ferr = self._run(cmd2, workdir, max(self.timeout, 90))
-                            fv = classify_compile(f"{fout}\n{ferr}", frc)
-                            if fv["is_bug"]:
-                                verdict, rc, stdout, stderr, cmd = fv, frc, fout, ferr, cmd2
-                        elif c2 == 0:
-                            frc, fout, ferr = self._run(self._run_cmd(out2, pkg), workdir, self.run_timeout)
-                            rv = classify_run(f"{fout}\n{ferr}", frc, facts)
-                            ref_cmd = self.cold_command(args2) + " && " + self._run_cmd(out2, pkg)
-                            if rv["is_bug"]:
-                                verdict, rc, stdout, stderr, cmd = rv, frc, fout, ferr, ref_cmd
-                            elif frc == 0:
-                                d = compare_runs(fout, rout, facts)
-                                if d:
-                                    verdict = d
-                                    rc, stdout = 0, rout
-                                    stderr = (f"{d['detail']}\n--- reference ({ref_cmd})\n{fout}"
-                                              f"\n--- test ({cmd})\n{rout}")
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
         if cmd != "unknown":

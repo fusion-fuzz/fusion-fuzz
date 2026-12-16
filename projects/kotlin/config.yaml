@@ -11,10 +11,6 @@ execution:
   # Each worker keeps a compiler JVM of heap_mb.
   concurrency: 6
   heap_mb: 1024
-  # Share of deterministic children whose clean run is repeated with the
-  # backend's bytecode optimisations toggled and compared
-  # (analyzer.compare_runs).
-  differential_probability: 0.4
 
 analysis:
   # The driver reports exactly 1 for "kotlinc rejected it".

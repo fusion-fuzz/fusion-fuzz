@@ -3,8 +3,7 @@ projects/kotlin/parser.py — turn Kotlin box tests into seeds.
 
 Beyond the variables/dataflows every fusion strategy consumes, this
 records the facts analyzer.analyze_seed draws from a file: its test
-directives and whether two runs of it can differ (which keeps it out of
-the driver's differential run).
+directives.
 
 The dataflow analysis is clang's CFastDataflow, imported rather than
 copied: a line co-occurrence heuristic over identifiers with nothing
@@ -47,7 +46,6 @@ class KotlinParser(BaseParser):
         return {
             "type":             "kotlin",
             "extension":        ".kt",
-            "nondeterministic": facts["nondeterministic"],
             "line_count":       facts["line_count"],
             "variables":        variables,
             "dataflows":        dataflows,

@@ -120,39 +120,10 @@ def test_roslyn_crash_is_a_bug():
     assert not analyzer.classify_compile("t.cs(1,1): error CS1002: ; expected", 1)["is_bug"]
 
 
-def test_differential_reports_a_different_result_and_ignores_stack_frames():
-    ref = "x=1\n   at P.F() in t.cs:line 3\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
-    same = "x=1\n   at P.G()\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
-    assert analyzer.compare_runs(ref, same) is None
-    d = analyzer.compare_runs(ref, "x=1\nFFE-RESULT P.T exc=System.NullReferenceException\nFFE-DONE 1\n")
-    assert d["is_bug"] and d["signature"] == "RYUJIT-DIFF: ret vs NullReferenceException"
-    d = analyzer.compare_runs(ref, "x=2\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n")
-    assert d["signature"] == "RYUJIT-DIFF: stdout"
-    # A frame the optimised run inlined away is one fewer line, not a
-    # different one.
-    two = "e\n   at P.Inner()\n   at P.F()\nPassed.\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
-    one = "e\n   at P.F()\nPassed.\nFFE-RESULT P.T ret=100\nFFE-DONE 1\n"
-    assert analyzer.compare_runs(two, one) is None
-
-
-def test_differential_skips_nondeterministic_and_unfinished_runs():
-    a = "FFE-RESULT P.T ret=1\nFFE-DONE 1\n"
-    b = "FFE-RESULT P.T ret=2\nFFE-DONE 1\n"
-    assert analyzer.compare_runs(a, b, {"nondeterministic": True}) is None
-    assert analyzer.compare_runs(a, "FFE-RESULT P.T ret=2\n") is None
-
-
 def test_seed_facts():
-    f = analyzer.analyze_seed("unsafe { int* p = &x; }")
-    assert f["uses_unsafe"] and not f["nondeterministic"]
-    assert analyzer.analyze_seed("var s = Stopwatch.StartNew();")["nondeterministic"]
-    assert analyzer.analyze_seed("var r = Vector128.ShuffleNative(a, b);")["nondeterministic"]
+    assert analyzer.analyze_seed("unsafe { int* p = &x; }")["uses_unsafe"]
+    assert not analyzer.analyze_seed("Console.WriteLine(1);")["uses_unsafe"]
     assert analyzer.analyze_seed("ILGenerator il = m.GetILGenerator();")["emits_il"]
-    assert not analyzer.analyze_seed("Console.WriteLine(Environment.NewLine);")["nondeterministic"]
-    # beforefieldinit: when a side-effecting static initialiser runs
-    # differs between MinOpts and optimised code.
-    assert analyzer.analyze_seed("public class G { public static int Value = ++Counter; }")["nondeterministic"]
-    assert not analyzer.analyze_seed("static int Value = 3;")["nondeterministic"]
     assert analyzer.analyze_seed("static int V(int a, __arglist) => a;")["emits_il"]
 
 
@@ -306,14 +277,6 @@ def test_parser_emits_the_keys_fusion_and_dryrun_need():
     parser = _load("ffl_dotnet_parser_test", "projects/dotnet/parser.py")
     meta = parser.DotnetParser(os.path.join(ROOT, "projects/dotnet/parser.py")).parse_content(HOST)
     assert meta["type"] == "csharp" and meta["extension"] == ".cs"
-    for key in ("variables", "dataflows", "uses_unsafe", "nondeterministic"):
+    for key in ("variables", "dataflows", "uses_unsafe", "emits_il"):
         assert key in meta
 
-
-def test_missing_native_library_is_not_a_miscompile():
-    # [SuppressGCTransition] P/Invokes bind when the caller is compiled:
-    # MinOpts binds a dead call (and throws), the optimiser removes it.
-    ref = "FFE-RESULT C.TestEntryPoint exc=System.DllNotFoundException\nFFE-DONE 1\n"
-    opt = "FFE-RESULT C.TestEntryPoint ret=100\nFFE-DONE 1\n"
-    assert analyzer.compare_runs(ref, opt, {}) is None
-    assert analyzer.compare_runs(opt, ref, {}) is None

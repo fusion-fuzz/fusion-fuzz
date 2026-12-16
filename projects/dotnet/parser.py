@@ -3,8 +3,7 @@ projects/dotnet/parser.py — turn C# files into seeds.
 
 Beyond the variables/dataflows every fusion strategy consumes, this
 records the facts analyzer.analyze_seed draws from a file: whether it uses
-unsafe code, emits IL, or does anything that makes two runs of it differ
-(which keeps it out of the driver's differential run).
+unsafe code or emits IL.
 
 The dataflow analysis is clang's CFastDataflow, imported rather than
 copied: a line co-occurrence heuristic over identifiers with nothing
@@ -49,7 +48,6 @@ class DotnetParser(BaseParser):
             "extension":        ".cs",
             "uses_unsafe":      facts["uses_unsafe"],
             "emits_il":         facts["emits_il"],
-            "nondeterministic": facts["nondeterministic"],
             "line_count":       facts["line_count"],
             "variables":        variables,
             "dataflows":        dataflows,

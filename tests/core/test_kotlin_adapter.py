@@ -260,20 +260,6 @@ def test_bytecode_linkage_errors_are_bugs():
         "java.lang.NoSuchMethodError: 'void kotlin.collections.CollectionsKt.newApi()'", 0)["is_bug"]
 
 
-def test_differential_compares_box_results():
-    ref = "FFL-RESULT box ret=OK\nFFL-RESULT box_b12 ret=A@1f2e3d\nFFL-DONE\n"
-    same = "FFL-RESULT box ret=OK\nFFL-RESULT box_b12 ret=A@99aa77\nFFL-DONE\n"
-    diff = "FFL-RESULT box ret=fail\nFFL-RESULT box_b12 ret=A@99aa77\nFFL-DONE\n"
-    assert analyzer.compare_runs(ref, same) is None
-    lam_a = "FFL-RESULT box ret=TKt$$Lambda/0x00007f6978001c08@6996db8\nFFL-DONE\n"
-    lam_b = "FFL-RESULT box ret=TKt$$Lambda/0x00007fb7e8001c08@12ab34\nFFL-DONE\n"
-    assert analyzer.compare_runs(lam_a, lam_b) is None
-    d = analyzer.compare_runs(ref, diff)
-    assert d and d["signature"] == "KOTLIN-DIFF: ret vs ret"
-    d = analyzer.compare_runs(ref, "FFL-RESULT box exc=java.lang.NullPointerException\nFFL-RESULT box_b12 ret=A@1\nFFL-DONE\n")
-    assert d["signature"] == "KOTLIN-DIFF: ret vs NullPointerException"
-
-
 # -- seeds and launcher ----------------------------------------------------------------
 
 def test_seed_filter():
