@@ -202,6 +202,34 @@ def test_prune_never_drops_a_translated_seed(db):
     assert "b.phpt" in left and "a.phpt" not in left
 
 
+def test_prune_never_drops_a_curated_seed(db):
+    conn = sqlite3.connect(db)
+    conn.execute("update corpus set metadata = ? where name = 'b.phpt'",
+                 (json.dumps({"type": "phpt", "seed_for": {"php": {"new_blocks": 12}}}),))
+    conn.commit()
+    cm.cmd_prune(_ns(db=db, dry_run=False, min_tokens=cm.MIN_TOKENS))
+    left = {n for (n,) in sqlite3.connect(db).execute("select name from corpus")}
+    assert "b.phpt" in left and "a.phpt" not in left
+
+
+def test_trim_translations_drops_only_oversized_ones(db):
+    conn = sqlite3.connect(db)
+    conn.execute("update corpus set translations = ? where name = 'c.rs'",
+                 (json.dumps({"go": "package main", "mlir": "x" * 9000}),))
+    conn.commit()
+    cm.cmd_trim_translations(_ns(db=db, dry_run=False, max_bytes=8192))
+    rows = {n: json.loads(t) for n, t in
+            sqlite3.connect(db).execute("select name, translations from corpus")}
+    assert rows["c.rs"] == {"go": "package main"} and len(rows) == len(SEEDS)
+
+
+def test_oversized_llm_output_is_not_a_translation(monkeypatch):
+    gen = cm.LLMGenerator.__new__(cm.LLMGenerator)
+    monkeypatch.setattr(cm.LLMGenerator, "_call_api",
+                        lambda self, prompt: "y" * (cm.MAX_TRANSLATION_BYTES + 1))
+    assert gen.translate("int main(){}", "C", "Go") is None
+
+
 def test_rebuild_refuses_to_discard_an_existing_corpus(db):
     with pytest.raises(SystemExit):
         cm.cmd_rebuild(_ns(db=str(db), overwrite=False, max_bytes=None))

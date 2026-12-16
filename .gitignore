@@ -22,6 +22,7 @@ output/
 corpus/*
 !corpus/corpus.db
 !corpus/main.py
+!corpus/README.md
 
 # Generated SQLite Databases (Corpus, Knowledge Bases)
 *.db
@@ -275,3 +276,6 @@ projects/kotlin/dl/
 projects/kotlin/seeds/
 projects/kotlin/server/bin/
 projects/kotlin/*.log
+
+# tools/seedcov.py state: exported seeds, probe tables, baseline coverage
+.seedcov/

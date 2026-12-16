@@ -21,6 +21,72 @@ from core.fusion import get_strategies, Seed
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("FFL.Main")
 
+CURATED_PREFIX = "curated/"
+
+
+def _inject_curated_seeds(project, load_parser, blacklist):
+    """Add the corpus/corpus.db rows marked seed_for.<project> to
+    projects/<project>/corpus.db, as curated/<source project>/<name>.
+
+    Does nothing before the project's own corpus exists (a seed DB made
+    only of curated seeds would hide a missing --setup), when the bug
+    corpus is absent or still a Git LFS pointer, or when every curated
+    seed is already there."""
+    bug_db = os.path.join("corpus", "corpus.db")
+    project_db = os.path.join("projects", project, "corpus.db")
+    if not os.path.exists(bug_db) or not os.path.exists(project_db):
+        return
+    with open(bug_db, "rb") as f:
+        if f.read(32).startswith(b"version https://git-lfs"):
+            return
+    try:
+        conn = sqlite3.connect(f"file:{bug_db}?mode=ro", uri=True)
+        rows = conn.execute(
+            "SELECT project, name, program, json_extract(metadata, '$.extension') "
+            "FROM corpus WHERE json_extract(metadata, '$.seed_for.' || ?) IS NOT NULL",
+            (project,),
+        ).fetchall()
+        conn.close()
+    except sqlite3.Error as e:
+        logger.warning(f"Curated seeds: cannot read {bug_db}: {e}")
+        return
+    if not rows:
+        return
+
+    conn = sqlite3.connect(project_db)
+    try:
+        have = {r[0] for r in conn.execute(
+            "SELECT identifier FROM seeds WHERE identifier LIKE ?",
+            (CURATED_PREFIX + "%",))}
+    except sqlite3.Error:
+        have = set()
+    conn.close()
+
+    import tempfile
+    missing = 0
+    with tempfile.TemporaryDirectory(prefix="ffl-curated-") as tmp:
+        root = os.path.join(tmp, CURATED_PREFIX.rstrip("/"))
+        for src_project, name, program, ext in rows:
+            base = os.path.basename(name)
+            if ext and not base.endswith(ext):
+                base += ext
+            rel = f"{src_project}/{base}"
+            if CURATED_PREFIX + rel in have:
+                continue
+            path = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(program)
+            missing += 1
+        if not missing:
+            return
+        logger.info(f"Adding {missing} curated seeds from {bug_db} "
+                    f"({len(rows)} marked for {project})...")
+        # collect_seeds names a seed by its path relative to the directory
+        # it scans; scanning tmp gives the curated/ prefix.
+        load_parser(project).collect_seeds(tmp, blacklist=blacklist)
+
+
 def filter_excluded_seeds(seeds, config):
     """Drop seeds matching any regex in config's paths.seed_exclude_patterns.
 
@@ -495,6 +561,19 @@ if __name__ == "__main__":
                     logger.error(f"Preprocessing error: {e}")
             else:
                 logger.warning("Preprocessing requested but no script found.")
+
+    # === CURATED SEEDS ===
+    # Programs from elsewhere (another compiler's test suite, other
+    # projects' tests) that reach code the target's own seed tree does not:
+    # rows of corpus/corpus.db marked metadata.seed_for.<project> by
+    # tools/seedcov.py select (see corpus/README.md). Unlike --bug-corpus
+    # this is always on and injects the original program, not a
+    # translation, through the project's parser so the seed gets the same
+    # metadata a seed from the tree gets. Runs on every start, not only
+    # under --setup, because a setup that rebuilds corpus.db drops them;
+    # an identifier already present (or pruned) is left alone.
+    _inject_curated_seeds(args.project, _load_parser_module,
+                          config.get("paths", {}).get("seed_blacklist", []))
 
     # === BUG CORPUS MODE ===
     # After --setup, deliberately. Eight project setups (go, cpython, gcc,

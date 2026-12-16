@@ -743,6 +743,8 @@ class LLMGenerator:
         prompt += f"Current code:\n{code}"
 
         refined = self._call_api(prompt)
+        if translation_too_big(refined):
+            return None
         return refined or None
 
     def translate(self, code, source_lang, target_lang, previous_error=None):
@@ -752,6 +754,8 @@ class LLMGenerator:
         prompt = translate_prompt(code, source_lang, target_lang, previous_error)
 
         translated = self._call_api(prompt)
+        if translation_too_big(translated):
+            return None                     # degenerate; counted as a failure
         return translated or None
 
 
@@ -1168,13 +1172,27 @@ def _trim(meta):
 # intent and stops penalising the verbose languages.
 REBUILD_MAX_BYTES = int(os.environ.get("FFL_MAX_SEED_BYTES", "2048"))
 
+# A translation larger than this is dropped, not stored. Sources are capped
+# at 2048 bytes (4096 for curated seeds), and translations above 8 KB were
+# 16x their source at the median and three quarters degenerate: the same
+# line repeated hundreds of times, or a few lines of 100 KB+ (measured
+# 2026-12-16 over 193k translations; 666 of the 711 were MLIR). See
+# `trim-translations`, which applies the same limit to stored ones.
+MAX_TRANSLATION_BYTES = int(os.environ.get("FFL_MAX_TRANSLATION_BYTES", "8192"))
+
+
+def translation_too_big(code):
+    return code is not None and len(code.encode("utf-8", "replace")) > MAX_TRANSLATION_BYTES
+
 
 def cmd_rebuild(args, conn=None):
     """Build corpus.db from scratch out of every projects/<p>/corpus.db.
 
     This discards every translation in the existing corpus — they live
-    only there and cannot be regenerated from the project corpora — so it
-    refuses to replace an existing file without --overwrite. `extend` is
+    only there and cannot be regenerated from the project corpora — and
+    every curated seed (metadata.seed_for and the curated_selection table;
+    re-run tools/seedcov.py select to restore them), so it refuses to
+    replace an existing file without --overwrite. `extend` is
     the additive alternative."""
     out = Path(args.db)
     if out.exists():
@@ -1847,6 +1865,41 @@ def _key(tokens):
                            digest_size=16).digest()
 
 
+def cmd_trim_translations(args, conn=None):
+    """Drop stored translations larger than --max-bytes; keep the rows."""
+    limit = args.max_bytes
+    conn = sqlite3.connect(str(args.db))
+    rows = conn.execute("select id, project, translations from corpus "
+                        "where translations != '{}'").fetchall()
+    updates, by_lang, emptied, freed = [], Counter(), 0, 0
+    for rid, project, tr in rows:
+        t = json.loads(tr)
+        big = [k for k, v in t.items()
+               if v and len(v.encode("utf-8", "replace")) > limit]
+        if not big:
+            continue
+        for k in big:
+            by_lang[k] += 1
+            freed += len(t.pop(k).encode("utf-8", "replace"))
+        if not any(t.values()):
+            emptied += 1
+        updates.append((json.dumps(t), rid))
+    n = sum(by_lang.values())
+    print("translations over %d bytes: %d in %d rows, %.1f MB"
+          % (limit, n, len(updates), freed / 1e6))
+    for lang, c in by_lang.most_common():
+        print("  %-12s %d" % (lang, c))
+    print("rows left with no translation: %d" % emptied)
+    if args.dry_run:
+        print("dry run: nothing written")
+        return
+    conn.executemany("UPDATE corpus SET translations = ? WHERE id = ?", updates)
+    conn.commit()
+    conn.execute("VACUUM")
+    conn.close()
+    print("written")
+
+
 def cmd_prune(args, conn=None):
     """Drop shells and type-2 clones; record each in the `pruned` table."""
 
@@ -1866,6 +1919,15 @@ def cmd_prune(args, conn=None):
     if translated:
         print("  protecting %d seeds that already have translations"
               % len(translated))
+    # A curated seed (metadata.seed_for, set by tools/seedcov.py select) is
+    # protected the same way: it was kept for the coverage it adds, and that
+    # was measured on this exact program, not on whichever clone survives.
+    curated = {r[0] for r in conn.execute(
+        "select id from corpus where json_extract(metadata, '$.seed_for') "
+        "is not null")} - translated
+    if curated:
+        print("  protecting %d curated seeds (metadata.seed_for)" % len(curated))
+        translated |= curated
 
     # Grouped by (type, extension), not type alone. `type` has a catch-all
     # value — `bug_corpus` covers 11427 seeds that are actually .phpt, .js,
@@ -2774,6 +2836,9 @@ def _batch_collect(client, batch_id, led, model, save_translation, poll):
         if not code:
             outcome["empty"] += 1
             continue
+        if translation_too_big(code):
+            outcome["oversized"] += 1              # degenerate; billed, not kept
+            continue
         row_id, lang = res.custom_id.split("-", 1)
         save_translation(int(row_id), lang, code)
         saved += 1
@@ -3139,6 +3204,13 @@ def main():
                       help="drop seeds with fewer tokens than this once "
                            "comments are stripped (0 disables)")
 
+    p_tt = sub.add_parser("trim-translations", parents=[shared],
+                          help="Drop stored translations larger than --max-bytes")
+    p_tt.add_argument("--max-bytes", type=int, default=MAX_TRANSLATION_BYTES,
+                      help="default: FFL_MAX_TRANSLATION_BYTES or 8192, the "
+                           "limit new translations are held to")
+    p_tt.add_argument("--dry-run", action="store_true")
+
     # Support legacy invocation: python3 main.py --project php [--tests-dir ...] [--db ...]
     if "--project" in sys.argv and not any(
         a in sys.argv for a in COMMANDS
@@ -3158,8 +3230,9 @@ def main():
         parser.print_help()
         sys.exit(1)
     # These open the database themselves: rebuild creates it, and the
-    # other three rewrite columns and VACUUM.
-    if args.command in ("rebuild", "extend", "add-language", "prune"):
+    # others rewrite columns and VACUUM.
+    if args.command in ("rebuild", "extend", "add-language", "prune",
+                        "trim-translations"):
         if args.command != "rebuild" and not Path(args.db).exists():
             sys.exit(f"{args.db} not found")
         COMMANDS[args.command](args)
@@ -3179,6 +3252,7 @@ COMMANDS = {
     "extend":        cmd_extend,
     "add-language":  cmd_add_language,
     "prune":         cmd_prune,
+    "trim-translations": cmd_trim_translations,
 }
 
 
