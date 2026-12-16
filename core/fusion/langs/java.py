@@ -77,7 +77,12 @@ def _brace_depths(masked: str) -> List[int]:
 
 
 _MODIFIER = (r'(?:@(?!interface\b)[\w$.]+(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))?'
-             r'|public|protected|private|abstract|static|final|sealed|non-sealed|strictfp)')
+             r'|public|protected|private|abstract|static|final|sealed|non-sealed|strictfp'
+             # Valhalla's contextual `value` (`value class`, `abstract value
+             # class`, `value record`). Missing, the declaration was matched
+             # from `class` and nesting dropped the word: an identity class
+             # then held a @NullRestricted field, which the VM rejects.
+             r'|value(?=\s+(?:(?:abstract|static|final|sealed|non-sealed|strictfp)\s+)*(?:class|record|interface)\b))')
 # A type declaration with its leading modifiers and annotations.
 _TYPE_DECL_RE = re.compile(
     r'(?<![\w$.@-])((?:' + _MODIFIER + r'\s+)*)(class|interface|enum|record|@interface)'
@@ -365,7 +370,9 @@ def nest_type_text(type_text: str, kind: str) -> str:
     mods = type_text[:m.start(2)]
     rest = type_text[m.start(2):]
     if not re.search(r'\bstatic\b', mods):
-        mods = mods + "static "
+        v = re.search(r'\bvalue\s+$', mods)
+        # `static value class`, keeping `value` next to the keyword.
+        mods = (mods[:v.start()] + "static " + mods[v.start():]) if v else mods + "static "
     return mods + rest
 
 

@@ -26,7 +26,7 @@ sys.path.insert(0, ROOT)
 from core.fusion import Seed, get_strategies  # noqa: E402
 from core.fusion.langs.java import (  # noqa: E402
     JavaDeclarationFusionStrategy, JavaFusionStrategy, JavaStateFusionStrategy,
-    find_main, local_names, main_type, merge_imports, rename_code_ident,
+    find_main, local_names, main_type, merge_imports, nest_type_text, rename_code_ident,
     split_java_file,
 )
 
@@ -390,3 +390,13 @@ def test_fused_children_compile(cls):
         finally:
             shutil.rmtree(d, ignore_errors=True)
     assert ok >= 4, "\n".join(errors)
+
+
+def test_nesting_keeps_a_value_class_a_value_class():
+    # Dropping `value` left an identity class holding @NullRestricted
+    # fields: ClassFormatError at load, reported as a bytecode finding.
+    assert nest_type_text("value class V implements I {}\n", "class") == "static value class V implements I {}\n"
+    assert nest_type_text("public abstract value class A {}\n", "class") == "public abstract static value class A {}\n"
+    assert nest_type_text("final class B {}\n", "class") == "final static class B {}\n"
+    names = [t.name for t in split_java_file("value class V {}\npublic class T { int value = 1; }\n").types]
+    assert names == ["V", "T"]
